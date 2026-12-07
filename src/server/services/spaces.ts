@@ -1,0 +1,325 @@
+import { audit } from "@/server/audit";
+import { prisma } from "@/server/db/client";
+import { Errors } from "@/server/http/errors";
+import { releaseBlobReference } from "./blobs";
+
+export type SpaceRole = "owner" | "admin" | "editor" | "viewer";
+
+const WRITE_ROLES: SpaceRole[] = ["owner", "admin", "editor"];
+const MANAGE_ROLES: SpaceRole[] = ["owner", "admin"];
+
+export type AccessScope = {
+  userId: string;
+  spaceId: string | null;
+  role: SpaceRole;
+};
+
+export function isSpaceWriteRole(role: SpaceRole): boolean {
+  return WRITE_ROLES.includes(role);
+}
+
+export function isSpaceManageRole(role: SpaceRole): boolean {
+  return MANAGE_ROLES.includes(role);
+}
+
+export async function resolveScope(
+  userId: string,
+  spaceId?: string | null,
+): Promise<AccessScope> {
+  if (!spaceId) {
+    return { userId, spaceId: null, role: "owner" };
+  }
+
+  const role = await getSpaceRole(userId, spaceId);
+  if (!role) throw Errors.forbidden("没有该空间的访问权限");
+  return { userId, spaceId, role };
+}
+
+export function assertScopeWrite(scope: AccessScope): void {
+  if (!isSpaceWriteRole(scope.role)) {
+    throw Errors.forbidden("当前角色为只读，无法执行该操作");
+  }
+}
+
+export function assertScopeManage(scope: AccessScope): void {
+  if (!isSpaceManageRole(scope.role)) {
+    throw Errors.forbidden("只有空间管理员可以执行该操作");
+  }
+}
+
+export async function getUserSpaces(userId: string) {
+  const [owned, memberships] = await Promise.all([
+    prisma.space.findMany({ where: { ownerId: userId }, orderBy: { createdAt: "asc" } }),
+    prisma.spaceMember.findMany({
+      where: { userId },
+      include: { space: true },
+      orderBy: { createdAt: "asc" },
+    }),
+  ]);
+
+  const merged = new Map<
+    string,
+    { id: string; name: string; role: SpaceRole; ownerId: string }
+  >();
+
+  for (const space of owned) {
+    merged.set(space.id, {
+      id: space.id,
+      name: space.name,
+      role: "owner",
+      ownerId: space.ownerId,
+    });
+  }
+  for (const membership of memberships) {
+    merged.set(membership.space.id, {
+      id: membership.space.id,
+      name: membership.space.name,
+      role: membership.role === "admin" || membership.role === "editor" ? membership.role : "viewer",
+      ownerId: membership.space.ownerId,
+    });
+  }
+
+  return [...merged.values()];
+}
+
+export async function getSpaceRole(
+  userId: string,
+  spaceId: string,
+): Promise<SpaceRole | null> {
+  const space = await prisma.space.findUnique({
+    where: { id: spaceId },
+    select: { ownerId: true },
+  });
+  if (!space) return null;
+  if (space.ownerId === userId) return "owner";
+
+  const member = await prisma.spaceMember.findUnique({
+    where: { spaceId_userId: { spaceId, userId } },
+  });
+  if (!member) return null;
+  return member.role === "admin" || member.role === "editor" ? member.role : "viewer";
+}
+
+export async function getSpaceOrThrow(spaceId: string) {
+  const space = await prisma.space.findUnique({ where: { id: spaceId } });
+  if (!space) throw Errors.notFound("空间不存在");
+  return space;
+}
+
+export async function createSpace(userId: string, name: string) {
+  const trimmed = name.trim();
+  if (!trimmed) throw Errors.invalid("空间名称不能为空");
+  if (trimmed.length > 60) throw Errors.invalid("空间名称不能超过 60 个字符");
+
+  const space = await prisma.space.create({
+    data: { name: trimmed, ownerId: userId },
+  });
+
+  return { id: space.id, name: space.name, role: "owner" as const, ownerId: space.ownerId };
+}
+
+export async function renameSpace(userId: string, spaceId: string, name: string) {
+  const scope = await resolveScope(userId, spaceId);
+  assertScopeManage(scope);
+
+  const trimmed = name.trim();
+  if (!trimmed) throw Errors.invalid("空间名称不能为空");
+  if (trimmed.length > 60) throw Errors.invalid("空间名称不能超过 60 个字符");
+
+  return prisma.space.update({ where: { id: spaceId }, data: { name: trimmed } });
+}
+
+/**
+ * 删除团队空间：仅拥有者可操作。
+ * 空间内文件不进入回收站，Blob 引用归零后立即清理物理文件；
+ * 分享、收藏、版本与上传会话随空间级联删除。
+ */
+export async function deleteSpace(
+  userId: string,
+  spaceId: string,
+  options?: { allowAdmin?: boolean },
+) {
+  const space = await prisma.space.findUnique({
+    where: { id: spaceId },
+    select: { id: true, name: true, ownerId: true },
+  });
+  if (!space) throw Errors.notFound("空间不存在");
+  if (!options?.allowAdmin && space.ownerId !== userId) {
+    throw Errors.forbidden("只有空间拥有者可以删除空间");
+  }
+
+  const files = await prisma.file.findMany({
+    where: { spaceId },
+    select: {
+      id: true,
+      ownerId: true,
+      size: true,
+      blobId: true,
+      versions: { select: { blobId: true, size: true } },
+    },
+  });
+
+  const usageByOwner = new Map<string, number>();
+  for (const file of files) {
+    const size = file.size + file.versions.reduce((sum, version) => sum + version.size, 0);
+    usageByOwner.set(file.ownerId, (usageByOwner.get(file.ownerId) ?? 0) + size);
+  }
+  const totalSize = [...usageByOwner.values()].reduce((sum, size) => sum + size, 0);
+  const blobIds = files.flatMap((file) => [
+    file.blobId,
+    ...file.versions.map((version) => version.blobId),
+  ]);
+
+  await prisma.$transaction(async (tx) => {
+    for (const [ownerId, size] of usageByOwner) {
+      const owner = await tx.user.findUnique({
+        where: { id: ownerId },
+        select: { usedBytes: true },
+      });
+      if (!owner) continue;
+      await tx.user.update({
+        where: { id: ownerId },
+        data: { usedBytes: Math.max(0, owner.usedBytes - size) },
+      });
+    }
+    await tx.uploadSession.deleteMany({ where: { spaceId } });
+    await tx.space.delete({ where: { id: spaceId } });
+  });
+
+  for (const blobId of blobIds) {
+    await releaseBlobReference(blobId);
+  }
+
+  await audit({
+    userId,
+    action: "space.delete",
+    resourceType: "space",
+    resourceId: space.id,
+    metadata: {
+      name: space.name,
+      files: files.length,
+      size: totalSize,
+      adminDelete: Boolean(options?.allowAdmin),
+    },
+  });
+
+  return { id: space.id, name: space.name };
+}
+
+export async function listSpaceMembers(userId: string, spaceId: string) {
+  const scope = await resolveScope(userId, spaceId);
+  const space = await getSpaceOrThrow(spaceId);
+
+  const [members, owner] = await Promise.all([
+    prisma.spaceMember.findMany({
+      where: { spaceId },
+      include: { user: { select: { id: true, email: true, name: true } } },
+      orderBy: { createdAt: "asc" },
+    }),
+    prisma.user.findUnique({
+      where: { id: space.ownerId },
+      select: { id: true, email: true, name: true },
+    }),
+  ]);
+
+  return {
+    myRole: scope.role,
+    members: [
+      ...(owner
+        ? [{ id: "owner", userId: owner.id, email: owner.email, name: owner.name, role: "owner" }]
+        : []),
+      ...members.map((member) => ({
+        id: member.id,
+        userId: member.user.id,
+        email: member.user.email,
+        name: member.user.name,
+        role: member.role,
+      })),
+    ],
+  };
+}
+
+export async function addSpaceMember(
+  userId: string,
+  spaceId: string,
+  email: string,
+  role: string,
+) {
+  const scope = await resolveScope(userId, spaceId);
+  assertScopeManage(scope);
+
+  if (!["admin", "editor", "viewer"].includes(role)) {
+    throw Errors.invalid("成员角色不合法");
+  }
+
+  const target = await prisma.user.findUnique({
+    where: { email: email.trim().toLowerCase() },
+    select: { id: true, status: true },
+  });
+  if (!target) throw Errors.notFound("该邮箱尚未注册");
+  if (target.status !== "active") throw Errors.invalid("该用户已被禁用");
+
+  const space = await getSpaceOrThrow(spaceId);
+  if (space.ownerId === target.id) throw Errors.invalid("空间拥有者无需添加");
+
+  const existing = await prisma.spaceMember.findUnique({
+    where: { spaceId_userId: { spaceId, userId: target.id } },
+  });
+  if (existing) throw Errors.conflict("该成员已在空间中");
+
+  const member = await prisma.spaceMember.create({
+    data: { spaceId, userId: target.id, role },
+  });
+
+  return { id: member.id, userId: target.id, role: member.role };
+}
+
+export async function updateSpaceMemberRole(
+  userId: string,
+  spaceId: string,
+  memberId: string,
+  role: string,
+) {
+  const scope = await resolveScope(userId, spaceId);
+  assertScopeManage(scope);
+
+  if (!["admin", "editor", "viewer"].includes(role)) {
+    throw Errors.invalid("成员角色不合法");
+  }
+
+  const member = await prisma.spaceMember.findFirst({
+    where: { id: memberId, spaceId },
+  });
+  if (!member) throw Errors.notFound("成员不存在");
+
+  return prisma.spaceMember.update({
+    where: { id: member.id },
+    data: { role },
+  });
+}
+
+export async function removeSpaceMember(
+  userId: string,
+  spaceId: string,
+  memberId: string,
+) {
+  const scope = await resolveScope(userId, spaceId);
+  assertScopeManage(scope);
+
+  const member = await prisma.spaceMember.findFirst({
+    where: { id: memberId, spaceId },
+  });
+  if (!member) throw Errors.notFound("成员不存在");
+
+  await prisma.spaceMember.delete({ where: { id: member.id } });
+}
+
+/** 用户可访问的空间 ID（拥有的 + 加入的），用于最近访问/收藏过滤。 */
+export async function getUserSpaceIds(userId: string): Promise<string[]> {
+  const [owned, memberships] = await Promise.all([
+    prisma.space.findMany({ where: { ownerId: userId }, select: { id: true } }),
+    prisma.spaceMember.findMany({ where: { userId }, select: { spaceId: true } }),
+  ]);
+
+  return [...owned.map((space) => space.id), ...memberships.map((item) => item.spaceId)];
+}

@@ -1,0 +1,172 @@
+import { prisma } from "@/server/db/client";
+import { audit } from "@/server/audit";
+import { Errors } from "@/server/http/errors";
+import { formatBytes } from "./blobs";
+import { getAccessibleFile } from "./files";
+
+export type VersionView = {
+  id: string | null;
+  version: number;
+  size: number;
+  sha256: string;
+  createdAt: string;
+  isCurrent: boolean;
+};
+
+export async function listFileVersions(userId: string, fileId: string) {
+  const file = await getAccessibleFile(userId, fileId, "read");
+  const versions = await prisma.fileVersion.findMany({
+    where: { fileId: file.id },
+    orderBy: { version: "desc" },
+  });
+
+  const current: VersionView = {
+    id: null,
+    version: file.currentVersion,
+    size: file.size,
+    sha256: file.sha256,
+    createdAt: file.updatedAt.toISOString(),
+    isCurrent: true,
+  };
+
+  const history: VersionView[] = versions.map((version) => ({
+    id: version.id,
+    version: version.version,
+    size: version.size,
+    sha256: version.sha256,
+    createdAt: version.createdAt.toISOString(),
+    isCurrent: false,
+  }));
+
+  return { fileId: file.id, name: file.name, current, history };
+}
+
+/**
+ * 上传新版本：先把当前内容写入 FileVersion，再将文件切换到新 Blob。
+ * 个人空间或空间 editor 及以上可操作。
+ */
+export async function attachNewVersion(input: {
+  ownerId: string;
+  fileId: string;
+  sha256: string;
+  size: number;
+  mimeType: string;
+  storageKey: string;
+}) {
+  const accessible = await getAccessibleFile(input.ownerId, input.fileId, "write");
+
+  return prisma.$transaction(async (tx) => {
+    const file = await tx.file.findFirst({
+      where: { id: accessible.id, deletedAt: null },
+    });
+    if (!file) throw Errors.notFound("文件不存在");
+
+    const user = await tx.user.findUnique({ where: { id: input.ownerId } });
+    if (!user) throw Errors.notFound("用户不存在");
+    if (user.status !== "active") throw Errors.forbidden("账号已被禁用");
+    if (user.usedBytes + input.size > user.quotaBytes) {
+      const remaining = Math.max(0, user.quotaBytes - user.usedBytes);
+      throw Errors.quota(
+        `存储空间不足：剩余 ${formatBytes(remaining)}，本次需要 ${formatBytes(input.size)}`,
+      );
+    }
+
+    let blob = await tx.blob.findUnique({ where: { sha256: input.sha256 } });
+    if (blob) {
+      blob = await tx.blob.update({
+        where: { id: blob.id },
+        data: { refCount: { increment: 1 } },
+      });
+    } else {
+      blob = await tx.blob.create({
+        data: {
+          sha256: input.sha256,
+          size: input.size,
+          storageKey: input.storageKey,
+          refCount: 1,
+        },
+      });
+    }
+
+    await tx.fileVersion.create({
+      data: {
+        fileId: file.id,
+        blobId: file.blobId,
+        size: file.size,
+        sha256: file.sha256,
+        version: file.currentVersion,
+      },
+    });
+
+    const updated = await tx.file.update({
+      where: { id: file.id },
+      data: {
+        blobId: blob.id,
+        size: input.size,
+        sha256: input.sha256,
+        mimeType: input.mimeType,
+        currentVersion: { increment: 1 },
+        lastAccessedAt: new Date(),
+      },
+    });
+
+    await tx.user.update({
+      where: { id: user.id },
+      data: { usedBytes: { increment: input.size } },
+    });
+
+    return { file: updated, blob };
+  });
+}
+
+/** 回滚：当前内容写入 FileVersion，文件切换为目标版本 Blob。 */
+export async function restoreFileVersion(
+  userId: string,
+  fileId: string,
+  versionId: string,
+) {
+  const accessible = await getAccessibleFile(userId, fileId, "write");
+
+  const updated = await prisma.$transaction(async (tx) => {
+    const version = await tx.fileVersion.findFirst({
+      where: { id: versionId, fileId: accessible.id },
+    });
+    if (!version) throw Errors.notFound("版本不存在");
+
+    await tx.fileVersion.create({
+      data: {
+        fileId: accessible.id,
+        blobId: accessible.blobId,
+        size: accessible.size,
+        sha256: accessible.sha256,
+        version: accessible.currentVersion,
+      },
+    });
+
+    await tx.blob.update({
+      where: { id: version.blobId },
+      data: { refCount: { increment: 1 } },
+    });
+
+    return tx.file.update({
+      where: { id: accessible.id },
+      data: {
+        blobId: version.blobId,
+        size: version.size,
+        sha256: version.sha256,
+        currentVersion: { increment: 1 },
+        lastAccessedAt: new Date(),
+      },
+    });
+  });
+
+  await audit({
+    userId,
+    action: "file.version.restore",
+    resourceType: "file",
+    resourceId: fileId,
+    metadata: { versionId, newVersion: updated.currentVersion },
+  });
+
+  return updated;
+}

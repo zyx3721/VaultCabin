@@ -1,0 +1,242 @@
+name: CI/CD
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/vaultcabin?schema=public
+      AUTH_SECRET: ci-build-placeholder
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: 安装 pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: 12.26.0
+
+      - name: 设置 Node 环境
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - name: 安装依赖
+        run: pnpm install --frozen-lockfile
+
+      - name: 生成 Prisma Client
+        run: pnpm db:generate
+
+      - name: 类型检查
+        run: pnpm exec tsc --noEmit
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: 生产构建
+        run: pnpm build
+
+      - name: 计算版本号
+        id: version
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            VERSION="${GITHUB_REF#refs/tags/v}"
+          else
+            VERSION="manual-${GITHUB_SHA::7}"
+          fi
+          echo "value=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: 生成数据库初始化包
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release/db-init
+          pnpm exec prisma migrate diff --from-empty --to-schema-datamodel prisma/schema.prisma --script > release/db-init/schema.sql
+          pnpm exec esbuild scripts/db-init.mjs \
+            --bundle --platform=node --format=esm --target=node20 \
+            --external:pg-native \
+            --banner:js='import { createRequire } from "node:module"; const require = createRequire(import.meta.url);' \
+            --outfile=release/db-init/db-init.mjs
+          cp deploy/.env.example release/db-init/.env.example
+          cat > release/db-init/START.txt <<'EOF'
+          VaultCabin 数据库初始化包
+
+          1. 复制 .env.example 为 .env，配置 DB_* 与 AUTH_SECRET。
+          2. 首次部署执行：node db-init.mjs
+          3. 也可复用应用配置：DB_INIT_ENV=/path/to/app/.env node db-init.mjs
+          4. 脚本会创建数据库、同步表结构并写入初始管理员；已初始化时自动跳过。
+          5. 需要重新初始化时，先清空目标数据库再执行。
+
+          可选环境变量：SEED_ADMIN_USERNAME / SEED_ADMIN_EMAIL / SEED_ADMIN_PASSWORD / SEED_ADMIN_NAME。
+          EOF
+
+      - name: 打包 standalone 应用与数据库初始化包
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          set -euo pipefail
+          SERVER_JS="$(find .next/standalone -maxdepth 4 -name server.js -type f | head -1)"
+          if [[ -z "${SERVER_JS}" ]]; then
+            echo "未找到 .next/standalone/server.js" >&2
+            exit 1
+          fi
+          APP_ROOT="$(dirname "${SERVER_JS}")"
+          node scripts/prepare-standalone.mjs "${APP_ROOT}"
+
+          mkdir -p release/vaultcabin
+          cp "${APP_ROOT}/server.js" release/vaultcabin/server.js
+          cp "${APP_ROOT}/package.json" release/vaultcabin/package.json
+          cp -r "${APP_ROOT}/node_modules" release/vaultcabin/node_modules
+          cp -r "${APP_ROOT}/.next" release/vaultcabin/.next
+          rm -rf release/vaultcabin/.next/static
+          cp -r .next/static release/vaultcabin/.next/static
+          cp -r public release/vaultcabin/public
+          mkdir -p release/vaultcabin/src
+          rm -rf release/vaultcabin/src/generated
+          cp -r src/generated release/vaultcabin/src/generated
+          if [[ ! -f release/vaultcabin/src/generated/prisma/libquery_engine-rhel-openssl-1.0.x.so.node ]]; then
+            echo "发布包缺少 rhel-openssl-1.0.x 查询引擎" >&2
+            exit 1
+          fi
+          cp deploy/.env.example release/vaultcabin/.env.example
+          cat > release/vaultcabin/START.txt <<'EOF'
+          VaultCabin standalone 发布包
+
+          1. 解压本压缩包。
+          2. 复制 .env.example 为 .env，配置 DB_* 与 AUTH_SECRET。
+          3. 首次部署：解压 vaultcabin-db-init-<版本>.tar.gz，执行
+             DB_INIT_ENV=$PWD/.env node ../db-init/db-init.mjs
+          4. 启动：node server.js
+          5. 访问 http://localhost:3000
+
+          运行环境：Node.js 20.9+（推荐 22 LTS）与 PostgreSQL。
+          升级时替换应用包；数据库结构变更请清空数据库后使用新版 db-init 重新初始化。
+          EOF
+
+          tar -czf "vaultcabin-${VERSION}.tar.gz" -C release vaultcabin
+          tar -czf "vaultcabin-db-init-${VERSION}.tar.gz" -C release db-init
+          sha256sum vaultcabin-*.tar.gz > SHA256SUMS
+
+      - name: 上传构建产物
+        uses: actions/upload-artifact@v7
+        with:
+          name: vaultcabin-release
+          path: |
+            vaultcabin-*.tar.gz
+            SHA256SUMS
+          if-no-files-found: error
+
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: 下载构建产物
+        uses: actions/download-artifact@v8
+        with:
+          name: vaultcabin-release
+
+      - name: 登录阿里云镜像仓库
+        uses: docker/login-action@v4
+        with:
+          registry: registry.cn-shenzhen.aliyuncs.com
+          username: ${{ secrets.ALIYUN_REGISTRY_USERNAME }}
+          password: ${{ secrets.ALIYUN_REGISTRY_PASSWORD }}
+
+      - name: 登录 Docker Hub
+        uses: docker/login-action@v4
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: 设置 QEMU
+        uses: docker/setup-qemu-action@v4
+        with:
+          platforms: arm64
+
+      - name: 设置 Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: 生成镜像标签
+        id: tags
+        run: |
+          ALIYUN_IMAGE="registry.cn-shenzhen.aliyuncs.com/zyx3721/vaultcabin"
+          IMAGE="${{ secrets.DOCKERHUB_USERNAME }}/vaultcabin"
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            VERSION="${GITHUB_REF#refs/tags/v}"
+          else
+            VERSION="manual-${GITHUB_SHA::7}"
+          fi
+          if [[ "$VERSION" =~ (alpha|beta|rc|pre) ]]; then
+            echo "tags=${ALIYUN_IMAGE}:${VERSION},${IMAGE}:${VERSION}" >> "$GITHUB_OUTPUT"
+            echo "is_prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "tags=${ALIYUN_IMAGE}:${VERSION},${ALIYUN_IMAGE}:latest,${IMAGE}:${VERSION},${IMAGE}:latest" >> "$GITHUB_OUTPUT"
+            echo "is_prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: 构建并推送 Docker 镜像
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ./deploy/Dockerfile
+          push: true
+          tags: ${{ steps.tags.outputs.tags }}
+          platforms: linux/amd64,linux/arm64
+          provenance: false
+
+      - name: 生成 Changelog
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          VERSION="${{ steps.tags.outputs.version }}"
+          PREV_TAG=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || true)
+          if [ -n "$PREV_TAG" ]; then
+            COMMITS=$(git log "$PREV_TAG"..HEAD --pretty=format:"- %s (%h)" --no-merges)
+          else
+            COMMITS=$(git log --pretty=format:"- %s (%h)" --no-merges -10)
+          fi
+          cat > release_notes.md <<EOF
+          ## VaultCabin v${VERSION}
+
+          ### 构建信息
+          - Commit: ${GITHUB_SHA:0:7}
+          - 构建时间: $(date -u +"%Y-%m-%dT%H:%M:%SZ")
+
+          ### 更新内容
+          ${COMMITS}
+
+          ### Docker 镜像
+          \`\`\`bash
+          docker pull registry.cn-shenzhen.aliyuncs.com/zyx3721/vaultcabin:${VERSION}
+          docker pull ${{ secrets.DOCKERHUB_USERNAME }}/vaultcabin:${VERSION}
+          \`\`\`
+
+          ### 构建产物
+          - \`vaultcabin-${VERSION}.tar.gz\`（standalone 应用，解压后直接 \`node server.js\`）
+          - \`vaultcabin-db-init-${VERSION}.tar.gz\`（首次部署的数据库初始化包）
+          - \`SHA256SUMS\`
+          EOF
+
+      - name: 创建 GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v3
+        with:
+          body_path: release_notes.md
+          prerelease: ${{ steps.tags.outputs.is_prerelease == 'true' }}
+          generate_release_notes: false
+          files: |
+            vaultcabin-*.tar.gz
+            SHA256SUMS

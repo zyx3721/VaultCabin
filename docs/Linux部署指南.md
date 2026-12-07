@@ -1,0 +1,440 @@
+# VaultCabin Linux 部署指南
+
+本文档介绍在已安装 PostgreSQL 的 Linux 服务器上，使用 GitHub Release 提供的 standalone 应用包部署 VaultCabin 的完整流程。
+
+适用版本：v1.0.0 及后续采用相同打包结构的版本。
+
+## 1. 部署方式说明
+
+VaultCabin 提供两种发布形态：
+
+| 产物 | 用途 |
+| --- | --- |
+| `vaultcabin-<版本>.tar.gz` | standalone 应用包，解压后直接运行 |
+| `vaultcabin-db-init-<版本>.tar.gz` | 数据库初始化包，首次部署执行一次 |
+| Docker 镜像 | 适合不方便安装 Node.js 的环境 |
+
+本文使用 Release 应用包配合本机 PostgreSQL 部署，不额外启动数据库容器。
+
+## 2. 前置条件
+
+- Linux 服务器，建议 2 核 CPU、4 GB 内存以上
+- Node.js 20.9+，推荐 22 LTS
+- 已安装并可用的 PostgreSQL
+- 具备 `sudo` 权限
+- 服务器可访问 GitHub Release 下载地址
+
+检查 Node.js：
+
+```bash
+node -v
+```
+
+如果版本低于 20.9，请先升级 Node.js，或改用 Docker 镜像部署。
+
+## 3. 下载并校验 Release
+
+```bash
+mkdir -p /data/vaultcabin
+cd /data/vaultcabin
+
+VERSION=1.0.0
+BASE=https://github.com/zyx3721/VaultCabin/releases/download/v${VERSION}
+
+curl -LO ${BASE}/vaultcabin-${VERSION}.tar.gz
+curl -LO ${BASE}/vaultcabin-db-init-${VERSION}.tar.gz
+curl -LO ${BASE}/SHA256SUMS
+
+sha256sum -c SHA256SUMS
+```
+
+确认两个压缩包与校验和文件位于同一目录，且校验结果为 `OK`。
+
+## 4. 解压发布包
+
+```bash
+cd /data/vaultcabin
+mkdir -p app db-init data/storage
+
+tar -xzf vaultcabin-${VERSION}.tar.gz -C app --strip-components=1
+tar -xzf vaultcabin-db-init-${VERSION}.tar.gz -C db-init --strip-components=1
+```
+
+得到的目录结构：
+
+```text
+/data/vaultcabin/
+├── app/
+│   ├── server.js
+│   ├── node_modules/
+│   ├── .next/
+│   ├── public/
+│   ├── src/generated/prisma/
+│   └── .env.example
+├── db-init/
+│   ├── db-init.mjs
+│   ├── schema.sql
+│   └── .env.example
+└── data/
+    └── storage/
+```
+
+## 5. 配置环境变量
+
+```bash
+cd /data/vaultcabin/app
+cp .env.example .env
+vim .env
+```
+
+基础配置示例：
+
+```ini
+DB_HOST=127.0.0.1
+DB_PORT=5432
+DB_NAME=vaultcabin
+DB_USER=vaultcabin
+DB_PASSWORD=你的数据库密码
+DB_SSLMODE=disable
+
+AUTH_SECRET=替换为足够随机的长字符串
+STORAGE_ROOT=/data/vaultcabin/data/storage
+MAX_UPLOAD_SIZE=10g
+
+SEED_ADMIN_USERNAME=admin
+SEED_ADMIN_EMAIL=admin@example.com
+SEED_ADMIN_PASSWORD=替换为强密码
+SEED_ADMIN_NAME=系统管理员
+```
+
+生成 `AUTH_SECRET`：
+
+```bash
+openssl rand -base64 32
+```
+
+说明：
+
+- `STORAGE_ROOT` 必须是绝对路径，并保证运行用户可读写。
+- `SEED_ADMIN_*` 只在首次初始化时生效。
+- 生产环境不要使用默认初始密码。
+- 如 PostgreSQL 启用了 SSL，将 `DB_SSLMODE` 改为 `require` 或实际使用的模式。
+
+创建存储目录：
+
+```bash
+mkdir -p /data/vaultcabin/data/storage
+```
+
+## 6. 初始化数据库
+
+```bash
+DB_INIT_ENV=/data/vaultcabin/app/.env \
+  node /data/vaultcabin/db-init/db-init.mjs
+```
+
+脚本会依次完成：
+
+1. 目标数据库不存在时创建数据库；
+2. 目标 schema 下缺少 `User` 表时执行 `schema.sql`；
+3. 写入初始管理员，已存在则跳过。
+
+脚本是幂等的，重复执行不会重复创建管理员。
+
+如果数据库账号没有 `CREATEDB` 权限，请先用已安装的 `psql` 创建数据库并授权，再执行初始化。例如：
+
+```bash
+sudo -u postgres psql -c "CREATE USER vaultcabin WITH PASSWORD '你的数据库密码';"
+sudo -u postgres psql -c "CREATE DATABASE vaultcabin OWNER vaultcabin;"
+```
+
+初始化完成后，确认数据库中存在 `User`、`File`、`Folder`、`Share` 等表。
+
+## 7. 试启动应用
+
+先在前台启动，确认配置和数据库连接正常：
+
+```bash
+cd /data/vaultcabin/app
+HOSTNAME=0.0.0.0 PORT=3000 node server.js
+```
+
+另开一个终端验证：
+
+```bash
+curl http://127.0.0.1:3000/api/health
+```
+
+正常返回类似：
+
+```json
+{"ok":true,"data":{"status":"ok"}}
+```
+
+浏览器访问：
+
+```text
+http://服务器IP:3000
+```
+
+使用第 5 步配置的管理员账号登录。确认可以创建文件夹、上传文件后，按 `Ctrl+C` 停止前台进程，继续配置 systemd。
+
+## 8. 配置 systemd 常驻
+
+创建运行用户：
+
+```bash
+sudo useradd --system --home /data/vaultcabin --shell /usr/sbin/nologin vaultcabin
+```
+
+如果用户已存在，可跳过该命令。
+
+授权目录：
+
+```bash
+sudo chown -R vaultcabin:vaultcabin /data/vaultcabin
+```
+
+创建服务文件：
+
+```bash
+sudo vim /etc/systemd/system/vaultcabin.service
+```
+
+写入：
+
+```ini
+[Unit]
+Description=VaultCabin
+After=network.target postgresql.service
+
+[Service]
+Type=simple
+User=vaultcabin
+Group=vaultcabin
+WorkingDirectory=/data/vaultcabin/app
+Environment=NODE_ENV=production
+Environment=HOSTNAME=0.0.0.0
+Environment=PORT=3000
+ExecStart=/usr/bin/node server.js
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
+```
+
+启动并设置开机自启：
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now vaultcabin
+sudo systemctl status vaultcabin
+```
+
+查看日志：
+
+```bash
+sudo journalctl -u vaultcabin -f
+```
+
+## 9. 配置 Nginx 反向代理
+
+创建站点配置：
+
+```bash
+sudo vim /etc/nginx/conf.d/vaultcabin.conf
+```
+
+```nginx
+server {
+    listen 80;
+    server_name your-domain.com;
+
+    client_max_body_size 20m;
+
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_request_buffering off;
+        proxy_connect_timeout 600s;
+        proxy_send_timeout 600s;
+        proxy_read_timeout 600s;
+    }
+}
+```
+
+说明：
+
+- `client_max_body_size` 不应小于前端分片大小（默认 5 MB）。
+- `proxy_request_buffering off` 用于流式上传。
+- 大文件下载和长连接需要较长的 `proxy_read_timeout`。
+
+检查并重载：
+
+```bash
+sudo nginx -t
+sudo systemctl reload nginx
+```
+
+如需 HTTPS，可用 certbot 申请证书并配置 80 到 443 的跳转。
+
+## 10. 防火墙与端口
+
+如果启用了防火墙，放行 HTTP/HTTPS：
+
+```bash
+sudo ufw allow 80/tcp
+sudo ufw allow 443/tcp
+```
+
+不建议直接暴露 3000 端口到公网，应用端口只监听本机或内网，由 Nginx 统一入口。
+
+## 11. 首次登录后的检查
+
+- 立即修改初始管理员密码。
+- 确认 `AUTH_SECRET` 已设置且未出现在前端、日志或仓库中。
+- 检查 `/data/vaultcabin/data/storage` 的权限和磁盘空间。
+- 配置 PostgreSQL 与存储目录的备份。
+- 如需 OnlyOffice，补充 `ONLYOFFICE_URL`、`ONLYOFFICE_INTERNAL_URL`、`ONLYOFFICE_JWT_SECRET`。
+- 按需在管理后台创建用户、配额和认证配置。
+
+## 12. 备份
+
+数据库与文件存储必须成对备份：
+
+```bash
+# PostgreSQL 逻辑备份
+pg_dump -Fc -h 127.0.0.1 -U vaultcabin vaultcabin > /data/backup/vaultcabin-$(date +%F).dump
+
+# 文件存储备份
+tar -czf /data/backup/storage-$(date +%F).tar.gz -C /data/vaultcabin/data storage
+```
+
+建议将备份同步到另一台服务器或对象存储，并定期做恢复演练。
+
+## 13. 升级
+
+升级前先备份数据库与存储，并保留当前 `.env`。
+
+```bash
+sudo systemctl stop vaultcabin
+
+# 备份 .env
+cp /data/vaultcabin/app/.env /data/vaultcabin/app.env.bak
+
+# 下载并解压新版本到临时目录
+mkdir -p /data/vaultcabin/app-new
+tar -xzf vaultcabin-<新版本>.tar.gz -C /data/vaultcabin/app-new --strip-components=1
+
+# 替换应用文件，恢复 .env
+rsync -a --delete /data/vaultcabin/app-new/ /data/vaultcabin/app/
+cp /data/vaultcabin/app.env.bak /data/vaultcabin/app/.env
+
+sudo systemctl start vaultcabin
+```
+
+说明：
+
+- `STORAGE_ROOT` 位于应用目录之外，升级不会影响文件数据。
+- 新版 `db-init` 只负责首次初始化，已存在的数据库不会重复建表。
+- 如果新版本包含数据库结构变更，请清空目标数据库后重新执行 `db-init`；本项目不维护增量迁移脚本。
+
+## 14. Docker 部署（可选）
+
+如果服务器没有 Node.js，可使用 Docker 镜像配合外部 PostgreSQL：
+
+```bash
+docker run -d \
+  --name vaultcabin \
+  --restart unless-stopped \
+  --add-host host.docker.internal:host-gateway \
+  -p 3000:3000 \
+  -e DB_HOST=host.docker.internal \
+  -e DB_PORT=5432 \
+  -e DB_NAME=vaultcabin \
+  -e DB_USER=vaultcabin \
+  -e DB_PASSWORD=你的数据库密码 \
+  -e AUTH_SECRET=你的随机密钥 \
+  -e RUN_DB_INIT=true \
+  -v /data/vaultcabin/data/storage:/app/storage \
+  registry.cn-shenzhen.aliyuncs.com/zyx3721/vaultcabin:1.0.0
+```
+
+首次启动可使用 `RUN_DB_INIT=true` 自动初始化，完成后删除该环境变量并重建容器。
+
+使用宿主机 PostgreSQL 时，需要：
+
+- PostgreSQL 监听 Docker 网桥可访问的地址；
+- `pg_hba.conf` 允许 Docker 网段连接；
+- 防火墙放行容器到数据库端口的访问。
+
+## 15. 常见问题
+
+### 启动时报数据库连接失败
+
+检查：
+
+- PostgreSQL 是否运行；
+- `DB_HOST`、`DB_PORT`、`DB_NAME`、`DB_USER`、`DB_PASSWORD` 是否正确；
+- PostgreSQL 是否允许来自应用所在地址的连接；
+- 防火墙是否放行数据库端口。
+
+### db-init 提示缺少数据库配置
+
+确认 `.env` 位于 `/data/vaultcabin/app/.env`，或通过 `DB_INIT_ENV` 指定正确路径。
+
+### 上传大文件返回 413
+
+调大 Nginx 的 `client_max_body_size`，并确认其不小于前端分片大小。
+
+### Nginx 返回 502
+
+检查：
+
+```bash
+sudo systemctl status vaultcabin
+sudo journalctl -u vaultcabin -n 100
+curl http://127.0.0.1:3000/api/health
+```
+
+### 存储目录权限错误
+
+```bash
+sudo chown -R vaultcabin:vaultcabin /data/vaultcabin/data/storage
+```
+
+### Node.js 版本不满足
+
+```bash
+node -v
+```
+
+需要 20.9 及以上；低于该版本请升级，或改用 Docker 镜像。
+
+### RHEL/CentOS 7 报 Prisma Query Engine 缺失
+
+如果启动时报：
+
+```text
+Prisma Client could not locate the Query Engine for runtime "rhel-openssl-1.0.x"
+```
+
+说明发布包只包含 Debian 的 Prisma 引擎。当前项目已在 `prisma/schema.prisma` 中声明：
+
+```prisma
+binaryTargets = ["native", "rhel-openssl-1.0.x"]
+```
+
+请使用包含该引擎的新版发布包重新部署。若自行构建，确认 `src/generated/prisma` 下存在：
+
+```text
+libquery_engine-rhel-openssl-1.0.x.so.node
+```
+
+Docker 镜像内部使用 Debian 运行时，不受宿主机 RHEL/CentOS 的 OpenSSL 版本影响。

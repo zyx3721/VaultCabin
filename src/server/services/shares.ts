@@ -1,0 +1,325 @@
+import { randomBytes } from "node:crypto";
+import type { Share } from "@/generated/prisma";
+import { prisma } from "@/server/db/client";
+import { audit } from "@/server/audit";
+import { getAccessibleFile, getAccessibleFolder } from "./files";
+import { createNotification } from "./notifications";
+import { generateShareCode, hashPassword, verifyPassword } from "@/server/auth/password";
+import { decryptSecret, encryptSecret } from "@/server/auth/secrets";
+import { verifyShareAccess } from "@/server/auth/session";
+import { AppError, Errors } from "@/server/http/errors";
+
+export type CreateShareInput = {
+  fileId?: string | null;
+  folderId?: string | null;
+  password?: string | null;
+  expiresInDays?: number | null;
+  maxDownloads?: number | null;
+};
+
+function shareToken(): string {
+  return randomBytes(8).toString("base64url");
+}
+
+export async function createShare(userId: string, input: CreateShareInput) {
+  const { fileId, folderId } = input;
+  if ((!fileId && !folderId) || (fileId && folderId)) {
+    throw Errors.invalid("请选择要分享的文件或文件夹");
+  }
+
+  let targetName = "";
+  if (fileId) {
+    const file = await getAccessibleFile(userId, fileId, "write");
+    targetName = file.name;
+  } else if (folderId) {
+    const folder = await getAccessibleFolder(userId, folderId, "write");
+    targetName = folder.name;
+  }
+
+  const expiresAt =
+    input.expiresInDays && input.expiresInDays > 0
+      ? new Date(Date.now() + Math.min(input.expiresInDays, 365) * 24 * 60 * 60 * 1000)
+      : null;
+
+  const maxDownloads =
+    input.maxDownloads && input.maxDownloads > 0
+      ? Math.min(Math.floor(input.maxDownloads), 10000)
+      : null;
+
+  const customCode = input.password?.trim();
+  if (customCode && !/^[A-Za-z0-9]{4,16}$/.test(customCode)) {
+    throw Errors.invalid("提取码需为 4-16 位字母或数字");
+  }
+  const plainCode = customCode || generateShareCode();
+  const passwordHash = await hashPassword(plainCode);
+
+  const share = await prisma.share.create({
+    data: {
+      token: shareToken(),
+      ownerId: userId,
+      fileId: fileId ?? null,
+      folderId: folderId ?? null,
+      passwordHash,
+      accessCode: encryptSecret(plainCode),
+      expiresAt,
+      maxDownloads,
+    },
+  });
+
+  await audit({
+    userId,
+    action: "share.create",
+    resourceType: "share",
+    resourceId: share.id,
+    metadata: { fileName: targetName, kind: fileId ? "file" : "folder", hasPassword: Boolean(passwordHash), expiresAt, maxDownloads },
+  });
+
+  return {
+    id: share.id,
+    token: share.token,
+    code: plainCode,
+    expiresAt: share.expiresAt,
+    maxDownloads: share.maxDownloads,
+    fileName: targetName,
+    kind: fileId ? ("file" as const) : ("folder" as const),
+  };
+}
+
+export async function listShares(userId: string) {
+  const shares = await prisma.share.findMany({
+    where: { ownerId: userId },
+    orderBy: { createdAt: "desc" },
+    include: {
+      file: {
+        select: { name: true, deletedAt: true, size: true, space: { select: { name: true } } },
+      },
+      folder: {
+        select: { name: true, deletedAt: true, space: { select: { name: true } } },
+      },
+    },
+    take: 200,
+  });
+
+  const now = new Date();
+  return shares.map((share) => {
+    const targetDeleted = share.file ? Boolean(share.file.deletedAt) : Boolean(share.folder?.deletedAt);
+    const expired = Boolean(share.expiresAt && share.expiresAt < now);
+    const exhausted = Boolean(share.maxDownloads && share.downloadCount >= share.maxDownloads);
+    let accessCode: string | null = null;
+    if (share.accessCode) {
+      try {
+        accessCode = decryptSecret(share.accessCode);
+      } catch (error) {
+        console.error("[shares] 无法解密分享提取码", error);
+      }
+    }
+    return {
+      id: share.id,
+      token: share.token,
+      kind: share.fileId ? ("file" as const) : ("folder" as const),
+      name: share.file?.name ?? share.folder?.name ?? "已删除",
+      size: share.file?.size ?? null,
+      spaceName: share.file?.space?.name ?? share.folder?.space?.name ?? null,
+      hasPassword: Boolean(share.passwordHash),
+      accessCode,
+      expiresAt: share.expiresAt,
+      maxDownloads: share.maxDownloads,
+      downloadCount: share.downloadCount,
+      createdAt: share.createdAt,
+      status: targetDeleted ? "invalid" : expired ? "expired" : exhausted ? "exhausted" : "active",
+    };
+  });
+}
+
+export async function deleteShare(userId: string, shareId: string): Promise<void> {
+  const share = await prisma.share.findFirst({ where: { id: shareId, ownerId: userId } });
+  if (!share) throw Errors.notFound("分享不存在");
+  await prisma.share.delete({ where: { id: share.id } });
+  await audit({
+    userId,
+    action: "share.delete",
+    resourceType: "share",
+    resourceId: share.id,
+  });
+}
+
+/** 校验分享可用性并返回记录（目标已删除视为失效）。 */
+export async function getShareOrThrow(token: string) {
+  const share = await prisma.share.findUnique({
+    where: { token },
+    include: {
+      file: true,
+      folder: true,
+      owner: { select: { name: true } },
+    },
+  });
+  if (!share) throw Errors.notFound("分享不存在或已取消");
+  if (share.expiresAt && share.expiresAt < new Date()) {
+    throw new AppError("SHARE_EXPIRED", "分享链接已过期", 410);
+  }
+  if (share.maxDownloads && share.downloadCount >= share.maxDownloads) {
+    throw new AppError("SHARE_EXHAUSTED", "分享下载次数已用完", 410);
+  }
+  if (share.fileId && (!share.file || share.file.deletedAt)) {
+    throw Errors.notFound("分享的文件已被删除");
+  }
+  if (share.folderId && (!share.folder || share.folder.deletedAt)) {
+    throw Errors.notFound("分享的文件夹已被删除");
+  }
+  return share;
+}
+
+export function shareSummary(share: Awaited<ReturnType<typeof getShareOrThrow>>) {
+  return {
+    token: share.token,
+    kind: share.fileId ? ("file" as const) : ("folder" as const),
+    fileId: share.fileId,
+    name: share.file?.name ?? share.folder?.name ?? "",
+    size: share.file?.size ?? null,
+    mimeType: share.file?.mimeType ?? null,
+    ownerName: share.owner.name,
+    needPassword: Boolean(share.passwordHash),
+    expiresAt: share.expiresAt,
+    maxDownloads: share.maxDownloads,
+    downloadCount: share.downloadCount,
+  };
+}
+
+export async function verifySharePassword(share: Share, password: string): Promise<boolean> {
+  if (!share.passwordHash) return true;
+  return verifyPassword(password, share.passwordHash);
+}
+
+export async function assertShareAccess(share: Share, accessToken: string | null): Promise<void> {
+  if (!share.passwordHash) return;
+  if (!accessToken || !(await verifyShareAccess(accessToken, share.id))) {
+    throw new AppError("SHARE_LOCKED", "请先输入正确的提取码", 401);
+  }
+}
+
+/** 判断文件/文件夹是否位于分享根目录子树内。 */
+export async function isWithinSharedFolder(
+  ownerId: string,
+  rootFolderId: string,
+  target: { fileId?: string; folderId?: string },
+): Promise<boolean> {
+  let currentFolderId: string | null = null;
+
+  if (target.fileId) {
+    const file = await prisma.file.findFirst({
+      where: { id: target.fileId, ownerId, deletedAt: null },
+      select: { folderId: true },
+    });
+    if (!file) return false;
+    currentFolderId = file.folderId;
+  } else if (target.folderId) {
+    currentFolderId = target.folderId;
+  } else {
+    return false;
+  }
+
+  let depth = 0;
+  while (currentFolderId && depth < 64) {
+    if (currentFolderId === rootFolderId) return true;
+    const folder: { parentId: string | null } | null = await prisma.folder.findFirst({
+      where: { id: currentFolderId, ownerId, deletedAt: null },
+      select: { parentId: true },
+    });
+    currentFolderId = folder?.parentId ?? null;
+    depth += 1;
+  }
+
+  return false;
+}
+
+export async function listSharedFolder(
+  ownerId: string,
+  rootFolderId: string,
+  relativeFolderId: string | null,
+) {
+  // 兼容空字符串：未指定子目录时回落到分享根目录。
+  const folderId = relativeFolderId ? relativeFolderId : rootFolderId;
+  if (!(await isWithinSharedFolder(ownerId, rootFolderId, { folderId }))) {
+    throw Errors.notFound("文件夹不存在");
+  }
+
+  const [folders, files] = await Promise.all([
+    prisma.folder.findMany({
+      where: { ownerId, parentId: folderId, deletedAt: null },
+      orderBy: { name: "asc" },
+    }),
+    prisma.file.findMany({
+      where: { ownerId, folderId, deletedAt: null },
+      orderBy: { name: "asc" },
+    }),
+  ]);
+
+  return {
+    folderId,
+    items: [
+      ...folders.map((folder) => ({
+        kind: "folder" as const,
+        id: folder.id,
+        name: folder.name,
+        size: null,
+        mimeType: null,
+      })),
+      ...files.map((file) => ({
+        kind: "file" as const,
+        id: file.id,
+        name: file.name,
+        size: file.size,
+        mimeType: file.mimeType,
+      })),
+    ],
+  };
+}
+
+export async function getSharedFileForDownload(
+  share: Share,
+  requestedFileId: string | null,
+) {
+  if (share.fileId) {
+    const file = await prisma.file.findFirst({
+      where: { id: share.fileId, ownerId: share.ownerId, deletedAt: null },
+      include: { blob: true },
+    });
+    if (!file) throw Errors.notFound("文件不存在");
+    return file;
+  }
+
+  if (!share.folderId || !requestedFileId) throw Errors.invalid("请选择要下载的文件");
+  if (!(await isWithinSharedFolder(share.ownerId, share.folderId, { fileId: requestedFileId }))) {
+    throw Errors.forbidden("该文件不在分享范围内");
+  }
+
+  const file = await prisma.file.findFirst({
+    where: { id: requestedFileId, ownerId: share.ownerId, deletedAt: null },
+    include: { blob: true },
+  });
+  if (!file) throw Errors.notFound("文件不存在");
+  return file;
+}
+
+export async function recordShareDownload(share: Share, fileId: string, fileName: string) {
+  await prisma.share.update({
+    where: { id: share.id },
+    data: { downloadCount: { increment: 1 } },
+  });
+  await audit({
+    userId: share.ownerId,
+    action: "share.download",
+    resourceType: "share",
+    resourceId: share.id,
+    metadata: { fileId, fileName },
+  });
+
+  const folderArchive = fileName.endsWith(".zip");
+  await createNotification({
+    userId: share.ownerId,
+    type: "share.download",
+    title: folderArchive ? "分享文件夹被下载" : "分享文件被下载",
+    body: `「${fileName}」通过分享链接被下载。`,
+    link: "/shares",
+  });
+}

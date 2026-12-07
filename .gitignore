@@ -1,0 +1,97 @@
+# 环境变量
+.env
+.env.*
+.env.local
+.env.*.local
+.env.development
+docker.env
+!.env.example
+
+# 依赖与本地缓存目录
+node_modules/
+miniprogram_npm/
+vendor/
+.vite/
+.pnpm-store/
+
+# 构建产物与临时目录
+dist/
+dist-ssr/
+*.local
+dev-dist/
+bin/
+tmp/
+.output/
+.data/
+.next/
+.nuxt/
+.nitro/
+.cache/
+.tanstack/
+.turbo/
+out/
+
+# 自动生成（可由 pnpm db:generate 重建）
+src/generated/
+
+# 日志
+logs/
+*.log
+pnpm-debug.log*
+
+# IDE / 编辑器
+.vscode/
+!.vscode/extensions.json
+.idea/
+.fleet/
+*.sw?
+
+# AI 助手与编辑器配置
+.claude/
+.trae/
+.codebuddy/
+.cursor/
+.copilot/
+.aider*
+.codeium/
+.tabnine/
+.codex/
+.supermaven/
+.windsurf/
+.zed/
+.zcode/
+continue/
+.github/copilot/
+.codex-cache/
+.codegraph/
+.playwright-mcp/
+.playwright-cli/
+AGENTS.md
+CLAUDE.md
+
+# 系统文件
+.DS_Store
+Thumbs.db
+project.private.config.json
+
+# 测试覆盖率
+/coverage/
+coverage.txt
+
+# TypeScript
+*.tsbuildinfo
+
+# 缓存
+.eslintcache
+
+# 发布产物
+/release/
+*.tar.gz
+SHA256SUMS
+
+# 数据文件或目录
+/storage/
+/coverage/
+deploy/PgSqlData/
+deploy/CloudData/
+deploy/data/

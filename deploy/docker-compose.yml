@@ -1,0 +1,54 @@
+services:
+  #  ----------------------------------------------------------------
+  # 新建 PostgreSQL 容器（使用已有容器时注释此块）
+  # -----------------------------------------------------------------
+  postgres:
+    image: postgres:17
+    container_name: vaultcabin-postgres
+    restart: unless-stopped
+    networks:
+      - vaultcabin_network
+    ports:
+      - 5432:5432
+    volumes:
+      - ./PgSqlData:/var/lib/postgresql/data
+    environment:
+      POSTGRES_DB: ${DB_NAME}
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      TZ: Asia/Shanghai
+      PGTZ: Asia/Shanghai
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 10s
+      retries: 10
+
+  vaultcabin:
+    image: registry.cn-shenzhen.aliyuncs.com/zyx3721/vaultcabin:latest
+    container_name: vaultcabin
+    restart: unless-stopped
+    networks:
+      - vaultcabin_network
+    ports:
+      - 3000:3000
+    env_file:
+      - .env
+    volumes:
+      - ./CloudData/storage:/app/storage
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://127.0.0.1:3000/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    # ----------------------------------------------------------------
+    # 依赖新建容器（使用已有容器时注释此块）
+    # ----------------------------------------------------------------
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+networks:
+  vaultcabin_network:
+    driver: bridge

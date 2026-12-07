@@ -1,0 +1,8 @@
+node_modules
+.next
+src/generated
+storage
+coverage
+pnpm-lock.yaml
+*.tsbuildinfo
+next-env.d.ts

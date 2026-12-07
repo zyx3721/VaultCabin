@@ -1,0 +1,320 @@
+// VaultCabin 数据模型
+// 默认使用 PostgreSQL；如需回退 SQLite，将 provider 改为 "sqlite" 并调整 DATABASE_URL。
+// 字节数使用 Float（PostgreSQL 映射为 double precision），精度可覆盖 PB 级。
+
+generator client {
+  provider = "prisma-client-js"
+  // 输出到项目内，避免与正在运行的 dev server 争用 node_modules 中的引擎 DLL。
+  output   = "../src/generated/prisma"
+  // CI 在 Debian 构建，部署机可能是 RHEL/CentOS 7，需要同时产出对应引擎。
+  binaryTargets = ["native", "rhel-openssl-1.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String   @id @default(cuid())
+  username     String?  @unique
+  email        String   @unique
+  passwordHash String?
+  name         String
+  role         String   @default("user") // admin | user
+  quotaBytes   Float    @default(10737418240) // 默认 10 GB
+  usedBytes    Float    @default(0)
+  status       String   @default("active") // active | disabled
+  tokenVersion Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  folders           Folder[]
+  files             File[]
+  shares            Share[]
+  favorites         Favorite[]
+  notifications     Notification[]
+  ownedSpaces       Space[]          @relation("SpaceOwner")
+  spaceMemberships  SpaceMember[]
+  uploadSessions    UploadSession[]
+  auditLogs         AuditLog[]
+  identities        ExternalIdentity[]
+  passwordResetTokens PasswordResetToken[]
+
+  @@map("users")
+}
+
+model ExternalIdentity {
+  id         String   @id @default(cuid())
+  provider   String // ldap | wecom
+  externalId String
+  userId     String
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, externalId])
+  @@unique([provider, userId])
+  @@index([userId])
+
+  @@map("external_identity")
+}
+
+model AuthProviderConfig {
+  provider  String   @id // ldap | wecom | smtp
+  enabled   Boolean  @default(false)
+  config    Json     @default("{}")
+  secrets   String?
+  updatedAt DateTime @updatedAt
+
+  @@map("auth_provider_config")
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+
+  @@map("password_reset_token")
+}
+
+
+model Space {
+  id        String   @id @default(cuid())
+  name      String
+  ownerId   String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  owner   User          @relation("SpaceOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  members SpaceMember[]
+  folders Folder[]
+  files   File[]
+
+  @@index([ownerId])
+
+  @@map("space")
+}
+
+model SpaceMember {
+  id        String   @id @default(cuid())
+  spaceId   String
+  userId    String
+  role      String   @default("viewer") // admin | editor | viewer
+  createdAt DateTime @default(now())
+
+  space Space @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([spaceId, userId])
+  @@index([userId])
+
+  @@map("space_member")
+}
+
+model Folder {
+  id                  String    @id @default(cuid())
+  name                String
+  ownerId             String
+  creatorName         String?
+  spaceId             String?
+  parentId            String?
+  deletedAt           DateTime?
+  trashedFromFolderId String?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  owner    User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  space    Space?   @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  parent   Folder?  @relation("FolderChildren", fields: [parentId], references: [id], onDelete: Cascade)
+  children  Folder[]   @relation("FolderChildren")
+  files     File[]
+  shares    Share[]
+  favorites Favorite[]
+
+  @@index([ownerId, parentId])
+  @@index([ownerId, deletedAt])
+  @@index([spaceId, parentId])
+  @@index([spaceId, deletedAt])
+  @@index([parentId])
+
+  @@map("folder")
+}
+
+model File {
+  id                  String    @id @default(cuid())
+  name                String
+  ownerId             String
+  creatorName         String?
+  spaceId             String?
+  folderId            String?
+  blobId              String
+  size                Float
+  mimeType            String
+  sha256              String
+  deletedAt           DateTime?
+  trashedFromFolderId String?
+  lastAccessedAt      DateTime?
+  currentVersion      Int       @default(1)
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  owner     User          @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  space     Space?        @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  folder    Folder?       @relation(fields: [folderId], references: [id], onDelete: Cascade)
+  blob      Blob          @relation(fields: [blobId], references: [id])
+  shares    Share[]
+  favorites Favorite[]
+  versions  FileVersion[]
+
+  @@index([ownerId, folderId])
+  @@index([ownerId, deletedAt])
+  @@index([ownerId, lastAccessedAt])
+  @@index([spaceId, folderId])
+  @@index([spaceId, deletedAt])
+  @@index([sha256])
+
+  @@map("file")
+}
+
+model Blob {
+  id         String   @id @default(cuid())
+  sha256     String   @unique
+  size       Float
+  storageKey String
+  refCount   Int      @default(0)
+  createdAt  DateTime @default(now())
+
+  files    File[]
+  versions FileVersion[]
+
+  @@map("blob")
+}
+
+model FileVersion {
+  id        String   @id @default(cuid())
+  fileId    String
+  blobId    String
+  size      Float
+  sha256    String
+  version   Int
+  createdAt DateTime @default(now())
+
+  file File @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  blob Blob @relation(fields: [blobId], references: [id])
+
+  @@unique([fileId, version])
+  @@index([fileId])
+
+  @@map("file_version")
+}
+
+model UploadSession {
+  id             String   @id @default(cuid())
+  ownerId        String
+  fileName       String
+  fileSize       Float
+  mimeType       String
+  sha256         String
+  chunkSize      Int
+  totalChunks    Int
+  folderId       String?
+  status         String   @default("uploading") // uploading | completed | aborted
+  receivedChunks String   @default("[]") // JSON number[]
+  replaceFileId  String?
+  spaceId        String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  expiresAt      DateTime
+
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@index([ownerId, sha256, status])
+
+  @@map("upload_session")
+}
+
+model Share {
+  id            String    @id @default(cuid())
+  token         String    @unique
+  ownerId       String
+  fileId        String?
+  folderId      String?
+  passwordHash  String?
+  accessCode    String?
+  expiresAt     DateTime?
+  maxDownloads  Int?
+  downloadCount Int       @default(0)
+  createdAt     DateTime  @default(now())
+
+  owner  User    @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  file   File?   @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  folder Folder? @relation(fields: [folderId], references: [id], onDelete: Cascade)
+
+  @@index([ownerId])
+
+  @@map("share")
+}
+
+model Favorite {
+  id        String   @id @default(cuid())
+  userId    String
+  fileId    String?
+  folderId  String?
+  createdAt DateTime @default(now())
+
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  file   File?   @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  folder Folder? @relation(fields: [folderId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, fileId])
+  @@unique([userId, folderId])
+  @@index([userId])
+
+  @@map("favorite")
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  type      String // share.download | quota.warning | system
+  title     String
+  body      String
+  link      String?
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, read, createdAt])
+  @@index([userId, createdAt])
+
+  @@map("notification")
+}
+
+model AuditLog {
+  id           String   @id @default(cuid())
+  userId       String?
+  action       String
+  resourceType String
+  resourceId   String?
+  ip           String?
+  userAgent    String?
+  metadata     String?
+  createdAt    DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([action])
+
+  @@map("audit_log")
+}
