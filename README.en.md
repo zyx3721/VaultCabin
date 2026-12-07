@@ -531,6 +531,7 @@ VaultCabin/
 
 | Version | Date | Changelog |
 | ------- | ---- | --------- |
+| [v1.0.0](verchanglog/v1.0.0.md) | 2026-12-08 | Initial public release (VaultCabin) |
 
 ## Acknowledgements
 
