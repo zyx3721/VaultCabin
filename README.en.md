@@ -415,7 +415,7 @@ ONLYOFFICE_JWT_SECRET=replace-with-a-random-secret
 pnpm onlyoffice:up
 ```
 
-OnlyOffice requires Docker and additional memory. Without it, previews fall back to the browser engine.
+OnlyOffice requires Docker and additional memory. Without it, previews fall back to the browser engine. For server deployment and Nginx reverse proxy (including the same-domain `/onlyoffice/` subpath), see the [OnlyOffice deployment and configuration guide](docs/OnlyOffice部署配置指南.md).
 
 ## Permissions
 
@@ -523,6 +523,7 @@ VaultCabin/
 | [Quick start](#quick-start) | Local setup, database initialization and login |
 | [Deployment](#deployment) | Docker Compose, release archive and OnlyOffice |
 | [Linux deployment guide](docs/Linux部署指南.md) | Release archive, systemd, Nginx, backup and upgrade (Chinese) |
+| [OnlyOffice deployment and configuration guide](docs/OnlyOffice部署配置指南.md) | Document Server deployment, subdomain/subpath reverse proxy and troubleshooting (Chinese) |
 | [Core feature logic](docs/核心功能逻辑说明.md) | Storage quota, space governance, user deletion, copy and upload rules (Chinese) |
 | [Permissions](#permissions) | Personal space, team spaces and administrator |
 | [Security](#security) | Authentication, audit, storage and backups |

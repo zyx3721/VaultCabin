@@ -414,7 +414,7 @@ ONLYOFFICE_JWT_SECRET=请替换为随机长密钥
 pnpm onlyoffice:up
 ```
 
-OnlyOffice 需要 Docker 和额外内存；未启用时自动回退浏览器端预览。
+OnlyOffice 需要 Docker 和额外内存；未启用时自动回退浏览器端预览。服务器部署、Nginx 反向代理（含同域名 `/onlyoffice/` 子路径）见 [OnlyOffice 部署配置指南](docs/OnlyOffice部署配置指南.md)。
 
 ## 权限模型
 
@@ -522,6 +522,7 @@ VaultCabin/
 | [快速开始](#快速开始) | 本地安装、数据库初始化与登录 |
 | [部署](#部署) | Docker Compose、Release 压缩包与 OnlyOffice |
 | [Linux 部署指南](docs/Linux部署指南.md) | Release 包、systemd、Nginx、备份与升级 |
+| [OnlyOffice 部署配置指南](docs/OnlyOffice部署配置指南.md) | Document Server 部署、子域名/子路径反向代理与常见问题 |
 | [核心功能逻辑说明](docs/核心功能逻辑说明.md) | 存储空间、空间治理、删除用户、复制与上传的关键规则 |
 | [权限模型](#权限模型) | 个人空间、团队空间与管理员权限 |
 | [数据与安全](#数据与安全) | 认证、审计、存储与备份 |
