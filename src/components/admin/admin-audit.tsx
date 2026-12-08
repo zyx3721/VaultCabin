@@ -155,7 +155,7 @@ export function AdminAudit() {
                   label: ACTION_LABELS[action] ?? action,
                 })),
               ]}
-              className="h-8 text-xs"
+              className="h-10 text-xs"
             />
 
             <Button

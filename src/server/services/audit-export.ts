@@ -5,6 +5,7 @@ import {
   type AuditExportFieldId,
   type AuditExportFormat,
 } from "@/lib/audit-export-fields";
+import { buildStyledXlsx } from "./xlsx-writer";
 
 const FIELD_IDS = new Set<string>(AUDIT_EXPORT_FIELDS.map((field) => field.id));
 
@@ -109,16 +110,20 @@ function displayWidth(value: string): number {
   );
 }
 
-function toFixedWidth(matrix: string[][]): string {
-  if (matrix.length === 0) return "\uFEFF";
+function columnWidths(matrix: string[][]): number[] {
   const columnCount = matrix.reduce((max, row) => Math.max(max, row.length), 0);
-  const widths = Array.from({ length: columnCount }, (_, index) =>
+  return Array.from({ length: columnCount }, (_, index) =>
     Math.min(
       72,
       Math.max(6, ...matrix.map((row) => displayWidth(safeText(row[index] ?? "")) + 2)),
     ),
   );
-  const starts = widths.map((width, index) =>
+}
+
+function toFixedWidth(matrix: string[][]): string {
+  if (matrix.length === 0) return "\uFEFF";
+  const widths = columnWidths(matrix).map((width) => Math.ceil((width + 4) / 8) * 8);
+  const starts = widths.map((_, index) =>
     widths.slice(0, index).reduce((total, item) => total + item, 0),
   );
   const lines = matrix.map((row) => {
@@ -146,6 +151,7 @@ function escapeHtml(value: string): string {
 }
 
 function toExcelHtml(matrix: string[][]): string {
+  const widths = columnWidths(matrix);
   const rows = matrix
     .map(
       (row, index) =>
@@ -157,23 +163,11 @@ function toExcelHtml(matrix: string[][]): string {
           .join("")}</tr>`,
     )
     .join("");
-  return `\uFEFF<!doctype html><html xmlns:o="urn:schemas-microsoft-com:office" xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="utf-8"><style>table{border-collapse:collapse}td,th{border:1px solid #d9e2ec;padding:4px 8px;text-align:center;vertical-align:middle;font-family:"宋体",SimSun,serif;white-space:nowrap}th{font-weight:700}</style></head><body><table>${rows}</table></body></html>`;
+  return `\uFEFF<!doctype html><html xmlns:o="urn:schemas-microsoft-com:office" xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="utf-8"><style>table{border-collapse:collapse}col{mso-width-source:userset}td,th{border:1px solid #d9e2ec;padding:4px 8px;text-align:center;vertical-align:middle;background-color:transparent;font-family:"宋体",SimSun,serif;white-space:nowrap}th{font-weight:700;mso-number-format:"\\@"}td{mso-number-format:"\\@"}</style></head><body><table><colgroup>${widths.map((width) => `<col style="width:${Math.round(width * 11 + 34)}px">`).join("")}</colgroup>${rows}</table></body></html>`;
 }
 
 async function toXlsx(matrix: string[][]): Promise<Uint8Array> {
-  const XLSX = await import("xlsx");
-  const sheet = XLSX.utils.aoa_to_sheet(matrix);
-  const columnCount = matrix.reduce((max, row) => Math.max(max, row.length), 0);
-  sheet["!cols"] = Array.from({ length: columnCount }, (_, index) => ({
-    wch: Math.min(
-      60,
-      Math.max(10, ...matrix.map((row) => displayWidth(safeText(row[index] ?? "")) + 2)),
-    ),
-  }));
-  const workbook = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(workbook, sheet, "审计日志");
-  const buffer = XLSX.write(workbook, { bookType: "xlsx", type: "buffer" }) as Buffer;
-  return new Uint8Array(buffer);
+  return buildStyledXlsx(matrix);
 }
 
 export async function buildAuditExportFile(
