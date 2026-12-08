@@ -15,6 +15,7 @@
 | `reset-db.mjs`      | 重建数据库并重新执行初始化数据            | `pnpm db:reset --yes`                                                           |
 | `db-init.mjs`       | standalone 发布包专用：建库、建表、写管理员 | 构建时打包为 `db-init.mjs`，部署时 `node db-init.mjs`                         |
 | `prepare-standalone.mjs` | 补全 standalone 被裁剪的依赖并改写绝对符号链接 | CI 打包与 Docker 构建                                                       |
+| `recalculate-space-quota.mjs` | 重算个人用量与团队空间用量，支持只读演练和 `--apply` | `pnpm space:quota:recalc`（升级团队空间独立配额时执行） |
 | `lib/env.mjs`       | 读取 `.env`、构造数据库 URL 的共享工具    | 被上述脚本及部分冒烟脚本引用                                                    |
 
 `pnpm dev` 与 `pnpm build` 会先执行 `ensure-prisma.mjs`：如果 `src/generated/prisma` 缺失，或 `prisma/schema.prisma` 比生成结果新，就自动执行 `prisma generate`。它只生成代码，不会创建数据库、同步表结构或写入管理员。

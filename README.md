@@ -114,14 +114,14 @@ VaultCabin 面向内网私有部署，目标不是做一个公开网盘，而是
 - **文件管理** — 多级文件夹、重命名、移动、搜索、类型筛选、列表/网格视图、拖拽上传、批量操作、收藏和最近访问。
 - **大文件传输** — 5 MB 分片、并发上传、断点续传、SHA-256 秒传和内容寻址去重；上传队列刷新后可恢复，秒传仅对已拥有该内容的用户生效，相同内容不会重复占用磁盘。
 - **版本历史** — 上传新版本、在线编辑保存和 OnlyOffice 回写都会保留历史版本，可按版本回滚。
-- **团队空间** — 空间创建/重命名、成员邀请、拥有者/管理员/可编辑/只读四级角色；空间文件、分享和回收站相互隔离；支持将某个团队空间设为进入「我的文件」时的默认空间，空间失效后自动回到个人空间；邀请成员后，被邀请人会在通知中心收到站内提醒。
+- **团队空间** — 仅管理员可创建空间并分配独立容量；支持重命名、成员邀请、拥有者/管理员/可编辑/只读四级角色；空间文件、分享和回收站相互隔离；支持将某个团队空间设为进入「我的文件」时的默认空间，空间失效后自动回到个人空间；邀请成员后，被邀请人会在通知中心收到站内提醒。
 - **分享** — 文件/文件夹分享、4-16 位提取码、有效期、下载次数限制、取消分享；分享管理区分「我的分享」与「团队空间」，空间拥有者/管理员可查看并取消空间内成员创建的分享；记录分享访问和实际下载。
 - **预览** — 图片、视频、音频、PDF、Markdown、代码与 Office 文件；Markdown 支持 H1-H6、emoji 短码、公式、代码高亮和源码切换；PDF/图片支持界面内最大化。
 - **在线编辑** — 文本、Markdown、代码、JSON、CSV 等文本文件可直接编辑并保存为新版本；Markdown 提供左右分栏、同步滚动和格式工具栏。
 - **Office** — 浏览器端可预览 DOCX/XLS/XLSX/PPTX；部署 OnlyOffice 后支持 DOC/DOCX/XLS/XLSX/PPT/PPTX 高保真预览和在线编辑。
 - **账号与认证** — 用户名/邮箱登录、邮箱修改、AD/LDAP、企业微信直连或统一认证中心、SMTP 找回密码；会话 1 天，禁用用户和改密会立即失效。
-- **管理后台** — 用户与配额、角色与状态、操作审计、认证配置、分享趋势和存储概览。
-- **回收站** — 软删除、原位置恢复、永久删除、清空；永久删除会释放 Blob 引用和用户配额。
+- **管理后台** — 用户与配额、团队空间创建与容量分配、角色与状态、操作审计、认证配置、分享趋势和存储概览。
+- **回收站** — 软删除、原位置恢复、永久删除、清空；永久删除会释放 Blob 引用和所在作用域（个人或团队空间）配额。
 
 它不是自动备份工具，也不是内容协作平台：VaultCabin 负责“文件 + 权限 + 分享 + 审计”，不做网络扫描、终端监控或多人实时协同编辑。
 
@@ -303,7 +303,7 @@ docker compose -f deploy/docker-compose.yml pull
 docker compose -f deploy/docker-compose.yml up -d
 ```
 
-如果新版本包含不兼容的数据库结构变更，请清空目标数据库后重新执行一次初始化（`db-init`）；运行镜像只负责应用本身。v1.1.1 的 `defaultSpaceId` 字段与 v1.1.2 的 `file_access` 表、`lastModifierName` 字段都属于兼容变更，不需要清空数据库：Release 包或 Docker 部署请按 [Linux 部署指南](docs/Linux部署指南.md) 13.2、13.3.1、13.3.2 节使用 `psql` 执行 SQL，源码部署可执行 `pnpm db:push`。
+如果新版本包含不兼容的数据库结构变更，请清空目标数据库后重新执行一次初始化（`db-init`）；运行镜像只负责应用本身。v1.1.1 的 `defaultSpaceId` 字段与 v1.1.2 的 `file_access` 表、`lastModifierName` 字段都属于兼容变更，不需要清空数据库：Release 包或 Docker 部署请按 [Linux 部署指南](docs/Linux部署指南.md) 13.2、13.3.1、13.3.2 节使用 `psql` 执行 SQL，源码部署可执行 `pnpm db:push`。团队空间独立配额需要额外执行 [13.4 节](docs/Linux部署指南.md) 的 `space.quotaBytes/usedBytes` SQL 与用量回填；源码部署执行 `pnpm db:push && pnpm space:quota:recalc --apply`。
 
 访问 `http://服务器地址:3000`。需要域名和 HTTPS 时，用 `deploy/nginx.conf` 反向代理到 `127.0.0.1:3000`。
 
@@ -448,10 +448,10 @@ OnlyOffice 需要 Docker 和额外内存；未启用时自动回退浏览器端�
 - `/api/files/*`、`/api/folders/*`：文件、文件夹、版本（列表、回滚、历史版本下载/删除，按 `MAX_FILE_VERSIONS` 自动清理最旧版本）、预览、下载、内容编辑
 - `/api/uploads/*`：分片上传初始化、分片、完成与取消
 - `/api/share/*`、`/api/shares/*`：公开分享与分享管理（`GET /api/shares` 与空间分享列表支持 `page/pageSize` 分页并返回访问量、最近访问时间；`PATCH /api/shares/:id` 可续期、调整下载上限、重置次数或重新生成提取码；`DELETE /api/shares/:id` 允许创建者、所属空间拥有者/管理员或系统管理员取消）
-- `/api/spaces/*`：团队空间与成员（`GET /api/spaces` 同时返回有权访问的空间列表与当前用户默认空间；成员列表支持 `page/pageSize` 分页；`PATCH /api/spaces/default` 设置或清除默认空间，传 `null` 表示个人空间；`GET /api/spaces/:id/members/candidates?query=` 为邀请成员提供已注册用户联想；`GET /api/spaces/:id/shares` 供空间拥有者/管理员查看空间内全部分享；`POST /api/spaces/:id/leave` 供非拥有者主动退出空间；`DELETE /api/spaces/:id` 仅空间拥有者可删除，空间内文件不进入回收站）
+- `/api/spaces/*`：团队空间与成员（普通用户不可创建空间；`GET /api/spaces` 同时返回有权访问的空间列表、容量用量与当前用户默认空间；成员列表支持 `page/pageSize` 分页；`PATCH /api/spaces/default` 设置或清除默认空间，传 `null` 表示个人空间；`GET /api/spaces/:id/members/candidates?query=` 为邀请成员提供已注册用户联想；`GET /api/spaces/:id/shares` 供空间拥有者/管理员查看空间内全部分享；`POST /api/spaces/:id/leave` 供非拥有者主动退出空间；`DELETE /api/spaces/:id` 仅空间拥有者可删除，空间内文件不进入回收站）
 - `/api/notifications/*`：站内通知（分享被下载、团队空间邀请等；支持单条已读/删除、全部已读、清空）
 - `/api/trash/*`：回收站（`GET /api/trash` 支持 `page/pageSize` 分页并返回原路径、保留天数与清理时间；列表加载时自动清理超过 `TRASH_RETENTION_DAYS` 的内容；支持恢复、永久删除、清空与批量操作）
-- `/api/admin/*`：用户与空间列表（支持 `page/pageSize/q` 分页检索）、全局分享治理（`GET /api/admin/shares` 分页检索并查看访问/下载统计）、审计（筛选、XLSX/XLS/CSV/TXT 四种格式按字段导出、按筛选条件清空）、认证配置、概览
+- `/api/admin/*`：用户与空间列表（支持 `page/pageSize/q` 分页检索）、团队空间创建与独立配额管理（`POST /api/admin/spaces`、`PATCH /api/admin/spaces/:id`）、全局分享治理（`GET /api/admin/shares` 分页检索并查看访问/下载统计）、审计（筛选、XLSX/XLS/CSV/TXT 四种格式按字段导出、按筛选条件清空）、认证配置、概览
 - `/api/onlyoffice/*`：OnlyOffice 配置、文件拉取与保存回调
 - `GET /api/health`：健康检查
 

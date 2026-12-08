@@ -114,14 +114,14 @@ User and quota management, team space management, 7-day share visit/download tre
 - **File management** — multi-level folders, rename, move, search, type filter, list/grid views, drag-and-drop upload, bulk operations, favorites and recent access.
 - **Large transfers** — 5 MB chunks, concurrent uploads, resume, SHA-256 instant upload and content-addressed deduplication. The upload queue survives page reloads; instant upload only applies to content the user already owns, and identical content is stored once.
 - **Version history** — uploads, text edits and OnlyOffice saves create new versions; versions can be restored.
-- **Team spaces** — create/rename spaces, invite members, owner/admin/editor/viewer roles, isolated files, shares and trash; set a team space as the default view when opening My Files, with automatic fallback to personal space when it is no longer accessible; invited users receive an in-app notification.
+- **Team spaces** — only administrators can create spaces and allocate independent capacity; supports rename, member invitations, owner/admin/editor/viewer roles, isolated files, shares and trash; set a team space as the default view when opening My Files, with automatic fallback to personal space when it is no longer accessible; invited users receive an in-app notification.
 - **Sharing** — file/folder links, 4-16 character access codes, expiry, download limits and revocation; share management separates personal shares from team space shares, and space owners/admins can review and revoke shares created by members; share views and actual downloads are recorded.
 - **Preview** — images, video, audio, PDF, Markdown, code and Office files. Markdown supports H1-H6, emoji shortcodes, math, syntax highlighting and source mode. PDF/images support in-app maximize.
 - **Editing** — text, Markdown, code, JSON and CSV files with versioned saves. Markdown provides a split editor, scroll sync and formatting toolbar.
 - **Office** — browser preview for DOCX/XLS/XLSX/PPTX; optional OnlyOffice adds high-fidelity DOC/DOCX/XLS/XLSX/PPT/PPTX preview and online editing.
 - **Accounts and authentication** — username/email login, email change, AD/LDAP, WeCom direct or unified auth center, SMTP password reset. Sessions last 1 day; disabled users and password changes invalidate old sessions.
-- **Admin** — users and quotas, roles/status, audit logs, authentication settings, share trends and storage overview.
-- **Trash** — soft delete, restore, permanent delete and empty trash. Permanent delete releases Blob references and quota.
+- **Admin** — users and quotas, team-space creation and capacity allocation, roles/status, audit logs, authentication settings, share trends and storage overview.
+- **Trash** — soft delete, restore, permanent delete and empty trash. Permanent delete releases Blob references and the owning scope's quota (personal or team space).
 
 It is not a backup product or a real-time collaboration suite: VaultCabin handles “files + permissions + sharing + audit”, not network scanning, endpoint monitoring or multi-user co-editing.
 
@@ -304,7 +304,7 @@ docker compose -f deploy/docker-compose.yml pull
 docker compose -f deploy/docker-compose.yml up -d
 ```
 
-If a release has incompatible database schema changes, clear the target database and run the initialization again (`db-init`); the runtime image only serves the app. The v1.1.1 `defaultSpaceId` column and the v1.1.2 `file_access` table and `lastModifierName` columns are compatible changes, so clearing the database is not required: release-package and Docker deployments should run the SQL in sections 13.2, 13.3.1 and 13.3.2 of the [Linux deployment guide](docs/Linux部署指南.md) via `psql`; source deployments can run `pnpm db:push`.
+If a release has incompatible database schema changes, clear the target database and run the initialization again (`db-init`); the runtime image only serves the app. The v1.1.1 `defaultSpaceId` column and the v1.1.2 `file_access` table and `lastModifierName` columns are compatible changes, so clearing the database is not required: release-package and Docker deployments should run the SQL in sections 13.2, 13.3.1 and 13.3.2 of the [Linux deployment guide](docs/Linux部署指南.md) via `psql`; source deployments can run `pnpm db:push`. Team-space independent quota also requires the `space.quotaBytes/usedBytes` SQL and usage backfill in section 13.4; source deployments can run `pnpm db:push && pnpm space:quota:recalc --apply`.
 
 Open `http://your-host:3000`. For a domain and HTTPS, reverse proxy to `127.0.0.1:3000` with `deploy/nginx.conf`.
 
@@ -449,10 +449,10 @@ Except for public sharing and login endpoints, APIs require a session cookie. Ma
 - `/api/files/*`, `/api/folders/*` — files, folders, versions (list, restore, history download/delete, oldest pruned per `MAX_FILE_VERSIONS`), preview, download, text editing
 - `/api/uploads/*` — chunked upload init, chunks, complete and cancel
 - `/api/share/*`, `/api/shares/*` — public sharing and share management (`GET /api/shares` and space share lists support `page/pageSize` and return view counts and last-access time; `PATCH /api/shares/:id` renews, changes the download limit, resets the count or regenerates the access code; `DELETE /api/shares/:id` is allowed for the creator, the owning space's owner/admin or a system admin)
-- `/api/spaces/*` — team spaces and members (`GET /api/spaces` returns both the accessible spaces and the current default space; member lists support `page/pageSize`; `PATCH /api/spaces/default` sets or clears the default space, with `null` meaning personal space; `GET /api/spaces/:id/members/candidates?query=` suggests registered users while inviting members; `GET /api/spaces/:id/shares` lets space owners/admins review all shares in the space; `POST /api/spaces/:id/leave` lets non-owner members leave a space; `DELETE /api/spaces/:id` is owner-only and permanently removes the space content)
+- `/api/spaces/*` — team spaces and members (regular users cannot create spaces; `GET /api/spaces` returns accessible spaces with quota usage and the current default space; member lists support `page/pageSize`; `PATCH /api/spaces/default` sets or clears the default space, with `null` meaning personal space; `GET /api/spaces/:id/members/candidates?query=` suggests registered users while inviting members; `GET /api/spaces/:id/shares` lets space owners/admins review all shares in the space; `POST /api/spaces/:id/leave` lets non-owner members leave a space; `DELETE /api/spaces/:id` is owner-only and permanently removes the space content)
 - `/api/notifications/*` — in-app notifications (share downloads, team space invitations, etc.; supports per-item read/delete, mark-all-read and clear)
 - `/api/trash/*` — trash (`GET /api/trash` supports `page/pageSize` and returns original path, retention days and purge time; expired content is lazily purged based on `TRASH_RETENTION_DAYS`; supports restore, purge, empty and batch operations)
-- `/api/admin/*` — user and space lists (paginated/searchable with `page/pageSize/q`), global share governance (`GET /api/admin/shares` with pagination, view/download stats), audit (filters, field-selected export as XLSX/XLS/CSV/TXT, clear by current filters), authentication settings, overview
+- `/api/admin/*` — user and space lists (paginated/searchable with `page/pageSize/q`), team space creation and independent quota management (`POST /api/admin/spaces`, `PATCH /api/admin/spaces/:id`), global share governance (`GET /api/admin/shares` with pagination, view/download stats), audit (filters, field-selected export as XLSX/XLS/CSV/TXT, clear by current filters), authentication settings, overview
 - `/api/onlyoffice/*` — OnlyOffice config, source file fetch and save callback
 - `GET /api/health` — health check
 

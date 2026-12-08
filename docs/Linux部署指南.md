@@ -637,6 +637,123 @@ ORDER BY table_name;
 docker compose -f deploy/docker-compose.yml exec postgres psql -U postgres -d vaultcabin
 ```
 
+### 13.4 团队空间独立配额同步（必须）
+
+本次为 `space` 表新增 `quotaBytes`、`usedBytes`，并把团队空间文件及其历史版本从成员个人 `users.usedBytes` 迁移到空间用量。升级前请备份数据库与 `storage/`。
+
+源码部署可直接执行：
+
+```bash
+pnpm db:push
+pnpm space:quota:recalc --apply
+```
+
+`space:quota:recalc` 默认只打印差异；加上 `--apply` 才会写库。脚本可重复执行，第二次应显示 0 个调整。
+
+Release 包或不方便使用源码脚本时，按以下 SQL 执行。
+
+**1. 连接数据库**
+
+与 13.1 相同，复用 `/data/vaultcabin/app/.env`：
+
+```bash
+cd /data/vaultcabin/app
+set -a
+. ./.env
+set +a
+
+PGSSLMODE="${DB_SSLMODE:-prefer}" PGPASSWORD="$DB_PASSWORD" \
+  psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME"
+```
+
+**2. 新增空间配额字段**
+
+```sql
+ALTER TABLE "space"
+  ADD COLUMN IF NOT EXISTS "quotaBytes" DOUBLE PRECISION NOT NULL DEFAULT 107374182400;
+ALTER TABLE "space"
+  ADD COLUMN IF NOT EXISTS "usedBytes" DOUBLE PRECISION NOT NULL DEFAULT 0;
+```
+
+**3. 回填空间用量**
+
+```sql
+WITH version_totals AS (
+  SELECT "fileId", SUM("size") AS version_bytes
+  FROM "file_version"
+  GROUP BY "fileId"
+),
+file_totals AS (
+  SELECT f."spaceId" AS space_id,
+         SUM(f."size" + COALESCE(v.version_bytes, 0)) AS used
+  FROM "file" f
+  LEFT JOIN version_totals v ON v."fileId" = f."id"
+  WHERE f."spaceId" IS NOT NULL
+  GROUP BY f."spaceId"
+)
+UPDATE "space" s
+SET "usedBytes" = COALESCE(
+  (SELECT ft.used FROM file_totals ft WHERE ft.space_id = s."id"),
+  0
+);
+```
+
+**4. 保证空间配额不低于已用量**
+
+```sql
+UPDATE "space"
+SET "quotaBytes" = CEIL("usedBytes" / 1073741824.0) * 1073741824
+WHERE "usedBytes" > "quotaBytes";
+```
+
+**5. 重算个人用量**
+
+```sql
+WITH version_totals AS (
+  SELECT "fileId", SUM("size") AS version_bytes
+  FROM "file_version"
+  GROUP BY "fileId"
+),
+personal_totals AS (
+  SELECT f."ownerId" AS owner_id,
+         SUM(f."size" + COALESCE(v.version_bytes, 0)) AS used
+  FROM "file" f
+  LEFT JOIN version_totals v ON v."fileId" = f."id"
+  WHERE f."spaceId" IS NULL
+  GROUP BY f."ownerId"
+)
+UPDATE "users" u
+SET "usedBytes" = COALESCE(
+  (SELECT pt.used FROM personal_totals pt WHERE pt.owner_id = u."id"),
+  0
+);
+```
+
+**6. 验证**
+
+```sql
+SELECT "name", "usedBytes", "quotaBytes"
+FROM "space"
+ORDER BY "usedBytes" DESC
+LIMIT 10;
+
+SELECT "email", "usedBytes", "quotaBytes"
+FROM "users"
+ORDER BY "usedBytes" DESC
+LIMIT 10;
+```
+
+补充说明：
+
+- 新字段有默认值，已有空间会先得到 `quotaBytes = 100 GB`；第 4 步会把低于实际用量的空间抬升到足够容量，之后管理员可在「空间管理」中调整。
+- 第 5 步会把个人用量重算为“个人空间文件 + 历史版本”，团队空间文件不再计入个人用量。
+- 迁移后只有管理员可以创建团队空间；已存在的空间不受影响。
+- 如果使用 Docker Compose 内置 PostgreSQL，可进入 `postgres` 服务执行同一段 SQL：
+
+```bash
+docker compose -f deploy/docker-compose.yml exec postgres psql -U postgres -d vaultcabin
+```
+
 ## 14. Docker 部署（可选）
 
 如果服务器没有 Node.js，可使用 Docker 镜像配合外部 PostgreSQL：
