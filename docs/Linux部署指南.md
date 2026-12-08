@@ -2,7 +2,7 @@
 
 本文档介绍在已安装 PostgreSQL 的 Linux 服务器上，使用 GitHub Release 提供的 standalone 应用包部署 VaultCabin 的完整流程。
 
-适用版本：v1.1.1 及后续采用相同打包结构的版本。
+适用版本：v1.1.2 及后续采用相同打包结构的版本。
 
 ## 1. 部署方式说明
 
@@ -38,7 +38,7 @@ node -v
 mkdir -p /data/vaultcabin
 cd /data/vaultcabin
 
-VERSION=1.1.1
+VERSION=1.1.2
 BASE=https://github.com/zyx3721/VaultCabin/releases/download/v${VERSION}
 
 curl -LO ${BASE}/vaultcabin-${VERSION}.tar.gz
@@ -63,7 +63,7 @@ tar -xzf vaultcabin-db-init-${VERSION}.tar.gz -C db-init --strip-components=1
 if [ -f app/VERSION ]; then
   cp app/VERSION VERSION
 else
-  echo "v1.1.1" > VERSION
+  echo "v1.1.2" > VERSION
 fi
 ```
 
@@ -346,7 +346,7 @@ sudo bash scripts/update-vaultcabin.sh --check
 sudo INSTALL_DIR=/data/vaultcabin bash scripts/update-vaultcabin.sh
 ```
 
-脚本不在当前目录时，使用实际路径；更新并通过健康检查后，再按 13.1 至 13.4 处理数据库变更。
+脚本不在当前目录时，使用实际路径；更新并通过健康检查后，再按 13.1 至 13.3 处理数据库变更。
 
 也可以手动替换：
 
@@ -372,12 +372,12 @@ sudo systemctl start vaultcabin
 - `STORAGE_ROOT` 位于应用目录之外，升级不会影响文件数据。
 - 新版 `db-init` 只负责首次初始化，已存在的数据库不会重复建表。
 - Release 包不包含 pnpm、Prisma CLI 与 `prisma/schema.prisma`，不要直接执行 `pnpm db:push`。
-- `scripts/update-vaultcabin.sh` 只负责下载、替换应用与 `db-init` 包并重启，不执行数据库变更；更新完成后按 13.1 至 13.4 处理数据库变更。
+- `scripts/update-vaultcabin.sh` 只负责下载、替换应用与 `db-init` 包并重启，不执行数据库变更；更新完成后按 13.1 至 13.3 处理数据库变更。
 - v1.1.0 仅新增分享查询索引，不影响功能，不执行也可以正常启动；如需同步索引，按 13.1 使用 `psql` 操作。
 - v1.1.1 为 `users` 表新增 `defaultSpaceId` 字段，已有数据库必须按 13.2 执行一次字段 SQL；不执行时设置默认空间会失败，其余功能不受影响。
-- 最近访问改为按用户记录后，新增 `file_access` 表；已有数据库必须按 13.3 执行建表 SQL，否则预览、下载与最近访问页会因缺少表而报错。
-- 文件与文件夹新增 `lastModifierName` 字段，用于列表展示最后修改者；已有数据库必须按 13.4 执行字段 SQL，否则文件列表查询会失败。
-- Docker 镜像与 Docker Compose 部署同样适用上述规则：镜像只运行应用本身，`db-init` 仅在 `users` 表不存在时建表，已有数据库升级必须按 13.1 至 13.4 手动执行 SQL。
+- v1.1.2 将最近访问改为按用户记录，新增 `file_access` 表；已有数据库必须按 13.3.1 执行建表 SQL，否则预览、下载与最近访问页会因缺少表而报错。
+- v1.1.2 为文件与文件夹新增 `lastModifierName` 字段，用于列表展示最后修改者；已有数据库必须按 13.3.2 执行字段 SQL，否则文件列表查询会失败。
+- Docker 镜像与 Docker Compose 部署同样适用上述规则：镜像只运行应用本身，`db-init` 仅在 `users` 表不存在时建表，已有数据库升级必须按 13.1 至 13.3 手动执行 SQL。
 - 如果新版本包含不兼容的表或字段变更，才需要清空目标数据库后重新执行 `db-init`；本项目不维护增量迁移脚本。
 
 ### 13.1 v1.1.0 分享索引同步（可选）
@@ -500,9 +500,13 @@ docker compose -f deploy/docker-compose.yml exec postgres psql -U postgres -d va
 
 - 在应用容器内执行 `node /app/db-init.mjs` 无效：`db-init` 检测到 `users` 表已存在会直接跳过建表，不会补字段。
 
-### 13.3 最近访问表同步（必须）
+### 13.3 v1.1.2 最近访问与最后修改者同步（必须）
 
-最近访问从文件级全局时间改为按用户记录，对应新增 `file_access` 表。已有数据库需要执行一次本节 SQL；源码部署也可以直接执行 `pnpm db:push`。
+v1.1.2 将最近访问改为按用户记录，并新增文件/文件夹最后修改者字段。已有数据库需要依次执行 13.3.1 与 13.3.2 的 SQL；源码部署也可以直接执行 `pnpm db:push`。
+
+#### 13.3.1 最近访问表同步
+
+最近访问从文件级全局时间改为按用户记录，对应新增 `file_access` 表。
 
 **1. 连接数据库**
 
@@ -589,13 +593,13 @@ ON CONFLICT ("userId", "fileId") DO NOTHING;
 docker compose -f deploy/docker-compose.yml exec postgres psql -U postgres -d vaultcabin
 ```
 
-### 13.4 最后修改者字段同步（必须）
+#### 13.3.2 最后修改者字段同步
 
-文件列表新增“最后修改者”列，`file` 与 `folder` 表需要增加 `lastModifierName` 字段。已有数据库执行一次本节 SQL；源码部署也可以直接执行 `pnpm db:push`。
+文件列表新增“最后修改者”列，`file` 与 `folder` 表需要增加 `lastModifierName` 字段。
 
 **1. 连接数据库**
 
-与 13.1 相同，复用 `/data/vaultcabin/app/.env`。
+与 13.3.1 相同，复用 `/data/vaultcabin/app/.env`。
 
 **2. 执行字段 SQL**
 
@@ -649,7 +653,7 @@ docker run -d \
   -e AUTH_SECRET=你的随机密钥 \
   -e RUN_DB_INIT=true \
   -v /data/vaultcabin/data/storage:/app/storage \
-  registry.cn-shenzhen.aliyuncs.com/zyx3721/vaultcabin:1.1.1
+  registry.cn-shenzhen.aliyuncs.com/zyx3721/vaultcabin:1.1.2
 ```
 
 首次启动可使用 `RUN_DB_INIT=true` 自动初始化，完成后删除该环境变量并重建容器。
