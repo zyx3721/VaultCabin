@@ -107,8 +107,15 @@ export async function assembleChunks(
   const storageKey = blobStorageKey(actualSha);
   const target = resolvePath(storageKey);
   await mkdir(path.dirname(target), { recursive: true });
-  await rm(target, { force: true });
-  await renameFile(mergedPath, target);
+
+  // 内容已存在且大小一致时无需覆盖，既省 IO 也避免并发下载出现短暂空窗。
+  const existing = await stat(target).catch(() => null);
+  if (existing && existing.size === info.size) {
+    await rm(mergedPath, { force: true });
+  } else {
+    await rm(target, { force: true });
+    await renameFile(mergedPath, target);
+  }
   await rm(chunkDir, { recursive: true, force: true });
 
   return { storageKey, size: info.size };

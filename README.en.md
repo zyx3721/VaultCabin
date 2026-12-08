@@ -112,7 +112,7 @@ User and quota management, team space management, 7-day share visit/download tre
 ## What it does
 
 - **File management** — multi-level folders, rename, move, search, type filter, list/grid views, drag-and-drop upload, bulk operations, favorites and recent access.
-- **Large transfers** — 5 MB chunks, concurrent uploads, resume, SHA-256 instant upload and content-addressed deduplication.
+- **Large transfers** — 5 MB chunks, concurrent uploads, resume, SHA-256 instant upload and content-addressed deduplication. Instant upload only applies to content the user already owns; identical content is stored once.
 - **Version history** — uploads, text edits and OnlyOffice saves create new versions; versions can be restored.
 - **Team spaces** — create/rename spaces, invite members, owner/admin/editor/viewer roles, isolated files, shares and trash; set a team space as the default view when opening My Files, with automatic fallback to personal space when it is no longer accessible; invited users receive an in-app notification.
 - **Sharing** — file/folder links, 4-16 character access codes, expiry, download limits and revocation; share management separates personal shares from team space shares, and space owners/admins can review and revoke shares created by members; share views and actual downloads are recorded.

@@ -16,6 +16,21 @@ import { MAX_UPLOAD_BYTES } from "@/server/config/upload-limit";
 const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
 const EXPIRED_CLEANUP_LIMIT = 200;
 
+/** 秒传只允许认领自己已有引用的内容，避免凭已知 SHA-256 跨权限获取他人文件。 */
+async function userHasBlobReference(userId: string, blobId: string): Promise<boolean> {
+  const [file, version] = await Promise.all([
+    prisma.file.findFirst({
+      where: { ownerId: userId, blobId },
+      select: { id: true },
+    }),
+    prisma.fileVersion.findFirst({
+      where: { blobId, file: { ownerId: userId } },
+      select: { id: true },
+    }),
+  ]);
+  return Boolean(file || version);
+}
+
 /**
  * 惰性清理上传会话：
  * - 过期 uploading 会话先删除数据库行，再清理对应的临时分片目录；
@@ -75,9 +90,9 @@ export async function initUpload(scope: AccessScope, input: InitUploadInput) {
   // 新版本沿用文件所有者配额，与版本删除/回滚的记账口径保持一致。
   await assertQuota(replaceFile?.ownerId ?? scope.userId, input.size);
 
-  // 秒传：物理内容已存在，直接建立逻辑文件引用。
+  // 秒传：仅当用户已引用过该物理内容时直接建立逻辑文件；否则仍须上传校验。
   const existingBlob = await prisma.blob.findUnique({ where: { sha256: input.sha256 } });
-  if (existingBlob) {
+  if (existingBlob && (await userHasBlobReference(scope.userId, existingBlob.id))) {
     if (replaceFileId) {
       const { file } = await attachNewVersion({
         ownerId: scope.userId,
