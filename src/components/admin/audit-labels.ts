@@ -23,6 +23,8 @@ export const ACTION_LABELS: Record<string, string> = {
   "file.office.save": "OnlyOffice 保存",
   "file.version.create": "上传新版本",
   "file.version.restore": "回滚版本",
+  "file.version.download": "下载历史版本",
+  "file.version.delete": "删除历史版本",
   "file.rename": "重命名文件",
   "file.move": "移动文件",
   "file.copy": "复制文件",

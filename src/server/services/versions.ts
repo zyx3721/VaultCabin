@@ -1,8 +1,9 @@
 import { prisma } from "@/server/db/client";
 import { audit } from "@/server/audit";
 import { Errors } from "@/server/http/errors";
+import { releaseBlobReference } from "./blobs";
 import { getAccessibleFile, getUserDisplayName } from "./files";
-import { reserveUserQuota } from "./quota";
+import { releaseUserQuota, reserveUserQuota } from "./quota";
 
 export type VersionView = {
   id: string | null;
@@ -13,8 +14,7 @@ export type VersionView = {
   isCurrent: boolean;
 };
 
-export async function listFileVersions(userId: string, fileId: string) {
-  const file = await getAccessibleFile(userId, fileId, "read");
+export async function listFileVersions(userId: string, fileId: string) {  const file = await getAccessibleFile(userId, fileId, "read");
   const versions = await prisma.fileVersion.findMany({
     where: { fileId: file.id },
     orderBy: { version: "desc" },
@@ -39,6 +39,50 @@ export async function listFileVersions(userId: string, fileId: string) {
   }));
 
   return { fileId: file.id, name: file.name, current, history };
+}
+
+export async function getFileVersionForDownload(
+  userId: string,
+  fileId: string,
+  versionId: string,
+) {
+  const file = await getAccessibleFile(userId, fileId, "read");
+  const version = await prisma.fileVersion.findFirst({
+    where: { id: versionId, fileId: file.id },
+    include: { blob: true },
+  });
+  if (!version) throw Errors.notFound("版本不存在");
+  return { file, version };
+}
+
+export async function deleteFileVersion(
+  userId: string,
+  fileId: string,
+  versionId: string,
+) {
+  const file = await getAccessibleFile(userId, fileId, "write");
+  const version = await prisma.fileVersion.findFirst({
+    where: { id: versionId, fileId: file.id },
+  });
+  if (!version) throw Errors.notFound("版本不存在");
+
+  await prisma.$transaction(async (tx) => {
+    await tx.fileVersion.delete({ where: { id: version.id } });
+    await releaseUserQuota(tx, file.ownerId, version.size);
+  });
+  await releaseBlobReference(version.blobId);
+
+  await audit({
+    userId,
+    action: "file.version.delete",
+    resourceType: "file",
+    resourceId: file.id,
+    metadata: {
+      versionId: version.id,
+      version: version.version,
+      size: version.size,
+    },
+  });
 }
 
 /**

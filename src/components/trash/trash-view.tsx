@@ -27,6 +27,8 @@ export function TrashView() {
   const { data, isLoading, error, mutate } = useSWR<{ items: TrashItem[] }>(trashKey, api.get);
   const [confirmPurge, setConfirmPurge] = useState<TrashItem | null>(null);
   const [confirmEmpty, setConfirmEmpty] = useState(false);
+  const [confirmBatchPurge, setConfirmBatchPurge] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -36,12 +38,30 @@ export function TrashView() {
   }, [mutate]);
 
   const items = data?.items ?? [];
+  const itemKey = (item: TrashItem) => `${item.kind}:${item.id}`;
+  const selectedItems = items.filter((item) => selected.has(itemKey(item)));
+  const allSelected = items.length > 0 && selectedItems.length === items.length;
+
+  const toggleSelect = (item: TrashItem) => {
+    setSelected((previous) => {
+      const next = new Set(previous);
+      const key = itemKey(item);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  const toggleSelectAll = () => {
+    setSelected(allSelected ? new Set() : new Set(items.map((item) => itemKey(item))));
+  };
 
   const restore = async (item: TrashItem) => {
     setBusy(true);
     try {
       await api.post("/api/trash/restore", { type: item.kind, id: item.id });
       toast.success(`「${item.name}」已恢复`);
+      setSelected(new Set());
       void mutate();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "恢复失败");
@@ -57,6 +77,7 @@ export function TrashView() {
       await api.delete(`/api/trash/${confirmPurge.kind}/${confirmPurge.id}`);
       toast.success("已永久删除");
       setConfirmPurge(null);
+      setSelected(new Set());
       void mutate();
       window.dispatchEvent(new Event("vaultcabin:storage-changed"));
     } catch (error) {
@@ -72,10 +93,45 @@ export function TrashView() {
       await api.delete(trashKey);
       toast.success("回收站已清空");
       setConfirmEmpty(false);
+      setSelected(new Set());
       void mutate();
       window.dispatchEvent(new Event("vaultcabin:storage-changed"));
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "清空失败");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const runBatch = async (action: "restore" | "purge") => {
+    if (selectedItems.length === 0) return;
+    setBusy(true);
+    try {
+      const result = await api.post<{ done: number; failed: Array<{ message: string }> }>(
+        "/api/trash/batch",
+        {
+          action,
+          items: selectedItems.map((item) => ({ type: item.kind, id: item.id })),
+        },
+      );
+      const label = action === "restore" ? "恢复" : "永久删除";
+      if (result.failed.length === 0) {
+        toast.success(`已${label} ${result.done} 项`);
+      } else {
+        toast.error(
+          `已${label} ${result.done} 项，失败 ${result.failed.length} 项：${result.failed[0]?.message ?? "请重试"}`,
+        );
+      }
+      setSelected(new Set());
+      setConfirmBatchPurge(false);
+      if (action === "purge") {
+        window.dispatchEvent(new Event("vaultcabin:storage-changed"));
+      }
+      void mutate();
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : `${action === "restore" ? "恢复" : "删除"}失败`,
+      );
     } finally {
       setBusy(false);
     }
@@ -111,6 +167,7 @@ export function TrashView() {
             setSpaceId(value || null);
             setConfirmEmpty(false);
             setConfirmPurge(null);
+            setSelected(new Set());
           }}
           options={[
             { value: "", label: "个人空间" },
@@ -128,6 +185,43 @@ export function TrashView() {
           <span className="text-xs text-muted">当前角色为只读，仅可查看回收站</span>
         ) : null}
       </div>
+
+      {items.length > 0 ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-surface px-3 py-2">
+          <label className="flex items-center gap-2 text-sm text-foreground">
+            <input
+              type="checkbox"
+              checked={allSelected}
+              onChange={toggleSelectAll}
+              aria-label="全选回收站内容"
+              className="accent-[var(--primary)]"
+            />
+            全选
+          </label>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs text-muted">已选 {selectedItems.length} 项</span>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={!canWrite || busy || selectedItems.length === 0}
+              onClick={() => void runBatch("restore")}
+            >
+              <RotateCcw className="size-3.5" />
+              批量恢复
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="text-danger hover:bg-danger-soft"
+              disabled={!canWrite || busy || selectedItems.length === 0}
+              onClick={() => setConfirmBatchPurge(true)}
+            >
+              <Trash2 className="size-3.5" />
+              批量永久删除
+            </Button>
+          </div>
+        </div>
+      ) : null}
 
       {isLoading ? (
         <div className="space-y-2">
@@ -150,6 +244,15 @@ export function TrashView() {
           <table className="w-full table-fixed text-sm">
             <thead className="border-b border-border bg-surface-muted/60 text-xs text-muted">
               <tr>
+                <th className="w-10 px-2 py-2.5 text-center font-medium">
+                  <input
+                    type="checkbox"
+                    checked={allSelected}
+                    onChange={toggleSelectAll}
+                    aria-label="全选回收站内容"
+                    className="accent-[var(--primary)]"
+                  />
+                </th>
                 <th className="px-4 py-2.5 text-left font-medium">名称</th>
                 <th className="hidden w-24 px-4 py-2.5 text-center font-medium sm:table-cell">大小</th>
                 <th className="hidden w-40 px-4 py-2.5 text-center font-medium md:table-cell">删除时间</th>
@@ -159,6 +262,15 @@ export function TrashView() {
             <tbody className="divide-y divide-border">
               {items.map((item) => (
                 <tr key={`${item.kind}-${item.id}`} className="hover:bg-surface-muted/50">
+                  <td className="px-2 py-3 text-center">
+                    <input
+                      type="checkbox"
+                      checked={selected.has(itemKey(item))}
+                      onChange={() => toggleSelect(item)}
+                      aria-label={`选择 ${item.name}`}
+                      className="accent-[var(--primary)]"
+                    />
+                  </td>
                   <td className="px-4 py-3">
                     <div className="flex min-w-0 items-center gap-3">
                       <FileIcon
@@ -226,6 +338,33 @@ export function TrashView() {
           确定要永久删除「{confirmPurge?.name}」吗？
         </p>
         <p className="mt-2 text-xs text-danger">此操作不可恢复，文件占用的存储空间将被释放。</p>
+      </Modal>
+
+      <Modal
+        open={confirmBatchPurge}
+        onClose={() => setConfirmBatchPurge(false)}
+        title="批量永久删除"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setConfirmBatchPurge(false)}>
+              取消
+            </Button>
+            <Button
+              variant="danger"
+              loading={busy}
+              onClick={() => void runBatch("purge")}
+            >
+              确认删除
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm text-foreground">
+          确定永久删除已选的 {selectedItems.length} 项吗？
+        </p>
+        <p className="mt-2 text-xs text-danger">
+          此操作不可恢复，选中内容占用的存储空间将被释放。
+        </p>
       </Modal>
 
       <Modal

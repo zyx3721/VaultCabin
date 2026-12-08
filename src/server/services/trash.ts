@@ -316,8 +316,40 @@ export async function purgeFolder(userId: string, folderId: string) {
   });
 }
 
-export async function emptyTrash(scope: AccessScope) {
-  assertScopeWrite(scope);
+export type TrashBatchItem = { type: "file" | "folder"; id: string };
+
+/** 批量恢复或永久删除，逐项复用单条操作的权限与配额规则。 */
+export async function batchTrashAction(
+  userId: string,
+  action: "restore" | "purge",
+  items: TrashBatchItem[],
+) {
+  let done = 0;
+  const failed: Array<TrashBatchItem & { message: string }> = [];
+
+  for (const item of items) {
+    try {
+      if (action === "restore") {
+        if (item.type === "file") await restoreFile(userId, item.id);
+        else await restoreFolder(userId, item.id);
+      } else if (item.type === "file") {
+        await purgeFile(userId, item.id);
+      } else {
+        await purgeFolder(userId, item.id);
+      }
+      done += 1;
+    } catch (error) {
+      failed.push({
+        ...item,
+        message: error instanceof Error ? error.message : "操作失败",
+      });
+    }
+  }
+
+  return { done, failed };
+}
+
+export async function emptyTrash(scope: AccessScope) {  assertScopeWrite(scope);
 
   const [deletedFiles, deletedFolders] = await Promise.all([
     prisma.file.findMany({

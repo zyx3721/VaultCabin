@@ -1,14 +1,15 @@
 "use client";
 
-import { RotateCcw, UploadCloud } from "lucide-react";
+import { Download, RotateCcw, Trash2, UploadCloud } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import useSWR from "swr";
 import { Button, Modal, Skeleton } from "@/components/ui";
+import { ErrorState } from "@/components/ui/error-state";
 import { useToast } from "@/components/ui/toast";
 import { useUpload } from "@/components/upload/upload-manager";
 import { api } from "@/lib/api";
 import { formatBytes, formatDate } from "@/lib/format";
-import type { FileVersionsResponse, FileView } from "@/lib/types";
+import type { FileVersionItem, FileVersionsResponse, FileView } from "@/lib/types";
 
 export function VersionDialog({
   file,
@@ -24,11 +25,14 @@ export function VersionDialog({
   const toast = useToast();
   const { addVersion } = useUpload();
   const inputRef = useRef<HTMLInputElement>(null);
-  const { data, isLoading, mutate } = useSWR<FileVersionsResponse>(
+  const { data, isLoading, error, mutate } = useSWR<FileVersionsResponse>(
     `/api/files/${file.id}/versions`,
     api.get,
   );
   const [restoringId, setRestoringId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [confirmRestore, setConfirmRestore] = useState<FileVersionItem | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<FileVersionItem | null>(null);
 
   useEffect(() => {
     const handler = () => {
@@ -44,13 +48,41 @@ export function VersionDialog({
     try {
       await api.post(`/api/files/${file.id}/versions/${versionId}/restore`);
       toast.success("已回滚到该版本");
+      setConfirmRestore(null);
       await mutate();
       onChanged();
+      window.dispatchEvent(new Event("vaultcabin:storage-changed"));
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "回滚失败");
     } finally {
       setRestoringId(null);
     }
+  };
+
+  const removeVersion = async (version: FileVersionItem) => {
+    if (!version.id) return;
+    setDeletingId(version.id);
+    try {
+      await api.delete(`/api/files/${file.id}/versions/${version.id}`);
+      toast.success(`已删除 v${version.version}`);
+      setConfirmDelete(null);
+      await mutate();
+      onChanged();
+      window.dispatchEvent(new Event("vaultcabin:storage-changed"));
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "删除版本失败");
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  const downloadVersion = (version: FileVersionItem) => {
+    if (!version.id) return;
+    const link = document.createElement("a");
+    link.href = `/api/files/${file.id}/versions/${version.id}/download`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
   };
 
   const uploadNew = (fileList: FileList | null) => {
@@ -79,7 +111,9 @@ export function VersionDialog({
         </>
       }
     >
-      {isLoading || !data ? (
+      {error ? (
+        <ErrorState onRetry={() => void mutate()} />
+      ) : isLoading || !data ? (
         <div className="space-y-2">
           <Skeleton className="h-16 w-full" />
           <Skeleton className="h-24 w-full" />
@@ -120,15 +154,34 @@ export function VersionDialog({
                         {formatBytes(version.size)} · {formatDate(version.createdAt)}
                       </p>
                     </div>
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      loading={restoringId === version.id}
-                      onClick={() => version.id && void restore(version.id)}
-                    >
-                      <RotateCcw className="size-3.5" />
-                      回滚
-                    </Button>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => downloadVersion(version)}
+                      >
+                        <Download className="size-3.5" />
+                        下载
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => setConfirmRestore(version)}
+                      >
+                        <RotateCcw className="size-3.5" />
+                        回滚
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="text-danger hover:bg-danger-soft"
+                        loading={deletingId === version.id}
+                        onClick={() => setConfirmDelete(version)}
+                      >
+                        <Trash2 className="size-3.5" />
+                        删除
+                      </Button>
+                    </div>
                   </li>
                 ))}
               </ul>
@@ -140,6 +193,59 @@ export function VersionDialog({
           </p>
         </div>
       )}
+
+      <Modal
+        open={Boolean(confirmRestore)}
+        onClose={() => setConfirmRestore(null)}
+        title="回滚版本"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setConfirmRestore(null)}>
+              取消
+            </Button>
+            <Button
+              loading={Boolean(restoringId)}
+              onClick={() => confirmRestore?.id && void restore(confirmRestore.id)}
+            >
+              确认回滚
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm text-foreground">
+          确定回滚到 v{confirmRestore?.version} 吗？
+        </p>
+        <p className="mt-2 text-xs text-muted">
+          当前内容会保存为历史版本，回滚后仍可再次恢复。
+        </p>
+      </Modal>
+
+      <Modal
+        open={Boolean(confirmDelete)}
+        onClose={() => setConfirmDelete(null)}
+        title="删除历史版本"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setConfirmDelete(null)}>
+              取消
+            </Button>
+            <Button
+              variant="danger"
+              loading={Boolean(deletingId)}
+              onClick={() => confirmDelete && void removeVersion(confirmDelete)}
+            >
+              删除版本
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm text-foreground">
+          确定删除 v{confirmDelete?.version} 吗？
+        </p>
+        <p className="mt-2 text-xs text-danger">
+          该版本将永久删除并释放对应存储空间，此操作不可恢复。
+        </p>
+      </Modal>
 
       <input
         ref={inputRef}
