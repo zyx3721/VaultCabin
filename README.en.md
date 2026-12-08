@@ -302,7 +302,7 @@ docker compose -f deploy/docker-compose.yml pull
 docker compose -f deploy/docker-compose.yml up -d
 ```
 
-If a release has incompatible database schema changes, clear the target database and run the initialization again (`db-init`); the runtime image only serves the app. v1.1.0 only adds share query indexes, so clearing the database is not required; run `pnpm db:push` from the source environment to apply the indexes.
+If a release has incompatible database schema changes, clear the target database and run the initialization again (`db-init`); the runtime image only serves the app. v1.1.0 only adds share query indexes, so clearing the database is not required. Release-package deployments can run the index SQL in the [Linux deployment guide](docs/Linux部署指南.md) via `psql`; source deployments can run `pnpm db:push`.
 
 Open `http://your-host:3000`. For a domain and HTTPS, reverse proxy to `127.0.0.1:3000` with `deploy/nginx.conf`.
 

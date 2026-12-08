@@ -343,8 +343,65 @@ sudo systemctl start vaultcabin
 
 - `STORAGE_ROOT` 位于应用目录之外，升级不会影响文件数据。
 - 新版 `db-init` 只负责首次初始化，已存在的数据库不会重复建表。
-- v1.1.0 仅新增分享查询索引，不需要清空数据库；如条件允许，可在源码环境执行 `pnpm db:push` 同步索引。
+- Release 包不包含 pnpm、Prisma CLI 与 `prisma/schema.prisma`，不要直接执行 `pnpm db:push`。
+- v1.1.0 仅新增分享查询索引，不影响功能，不执行也可以正常启动；如需同步索引，按 13.1 使用 `psql` 操作。
 - 如果新版本包含不兼容的表或字段变更，才需要清空目标数据库后重新执行 `db-init`；本项目不维护增量迁移脚本。
+
+### 13.1 v1.1.0 分享索引同步（可选）
+
+v1.1.0 为 `share` 表新增两个索引，用于优化团队空间分享查询。它们不改变表结构，也不影响已有数据。
+
+**1. 连接数据库**
+
+直接复用应用目录下的 `.env`，避免手动输入密码：
+
+```bash
+cd /data/vaultcabin/app
+set -a
+. ./.env
+set +a
+
+PGSSLMODE="${DB_SSLMODE:-prefer}" PGPASSWORD="$DB_PASSWORD" \
+  psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME"
+```
+
+如果 `.env` 中使用了 `DATABASE_URL`，也可以直接执行 `psql "$DATABASE_URL"`。
+
+**2. 执行索引 SQL**
+
+```sql
+CREATE INDEX IF NOT EXISTS "share_fileId_idx" ON "share" ("fileId");
+CREATE INDEX IF NOT EXISTS "share_folderId_idx" ON "share" ("folderId");
+```
+
+**3. 验证索引**
+
+```sql
+SELECT indexname FROM pg_indexes
+WHERE schemaname = 'public'
+  AND tablename = 'share'
+  AND indexname IN ('share_fileId_idx', 'share_folderId_idx');
+```
+
+应返回 2 行。如果使用了自定义 schema，请把 `public` 替换为实际 schema。
+
+**4. 退出**
+
+```sql
+\q
+```
+
+补充说明：
+
+- 两条语句可重复执行，`IF NOT EXISTS` 已做保护。
+- 如果 `share` 表数据量较大，可逐条改用 `CREATE INDEX CONCURRENTLY IF NOT EXISTS ...`，该形式不能在事务块中执行。
+- 使用 Docker Compose 内置 PostgreSQL 时，可进入数据库容器执行相同 SQL：
+
+```bash
+docker compose -f deploy/docker-compose.yml exec db psql -U vaultcabin -d vaultcabin
+```
+
+数据库用户名和库名按实际 `.env` 调整。
 
 ## 14. Docker 部署（可选）
 

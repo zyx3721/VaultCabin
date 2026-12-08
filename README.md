@@ -301,7 +301,7 @@ docker compose -f deploy/docker-compose.yml pull
 docker compose -f deploy/docker-compose.yml up -d
 ```
 
-如果新版本包含不兼容的数据库结构变更，请清空目标数据库后重新执行一次初始化（`db-init`）；运行镜像只负责应用本身。v1.1.0 仅新增分享查询索引，不需要清空数据库，建议在源码环境执行 `pnpm db:push` 同步索引。
+如果新版本包含不兼容的数据库结构变更，请清空目标数据库后重新执行一次初始化（`db-init`）；运行镜像只负责应用本身。v1.1.0 仅新增分享查询索引，不需要清空数据库；Release 包部署可参照 [Linux 部署指南](docs/Linux部署指南.md) 使用 `psql` 执行索引 SQL，源码部署可执行 `pnpm db:push`。
 
 访问 `http://服务器地址:3000`。需要域名和 HTTPS 时，用 `deploy/nginx.conf` 反向代理到 `127.0.0.1:3000`。
 
