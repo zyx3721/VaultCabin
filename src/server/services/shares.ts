@@ -176,7 +176,15 @@ export async function listSpaceShares(userId: string, spaceId: string) {
   };
 }
 
-export async function deleteShare(userId: string, shareId: string): Promise<void> {
+export type UpdateShareInput = {
+  expiresInDays?: number | null;
+  maxDownloads?: number | null;
+  resetDownloadCount?: boolean;
+  regeneratePassword?: boolean;
+  password?: string;
+};
+
+async function getManageableShare(userId: string, shareId: string) {
   const share = await prisma.share.findUnique({
     where: { id: shareId },
     select: {
@@ -191,11 +199,17 @@ export async function deleteShare(userId: string, shareId: string): Promise<void
   const spaceId = share.file?.spaceId ?? share.folder?.spaceId ?? null;
   let managerOverride = false;
   if (share.ownerId !== userId) {
-    if (!spaceId) throw Errors.forbidden("只能取消自己创建的分享");
+    if (!spaceId) throw Errors.forbidden("只能管理自己创建的分享");
     const scope = await resolveScope(userId, spaceId);
     assertScopeManage(scope);
     managerOverride = true;
   }
+
+  return { share, spaceId, managerOverride };
+}
+
+export async function deleteShare(userId: string, shareId: string): Promise<void> {
+  const { share, spaceId, managerOverride } = await getManageableShare(userId, shareId);
 
   await prisma.share.delete({ where: { id: share.id } });
 
@@ -222,6 +236,72 @@ export async function deleteShare(userId: string, shareId: string): Promise<void
       link: "/shares",
     });
   }
+}
+
+export async function updateShare(userId: string, shareId: string, input: UpdateShareInput) {
+  const { share, spaceId, managerOverride } = await getManageableShare(userId, shareId);
+
+  const data: Prisma.ShareUpdateInput = {};
+  const changed: string[] = [];
+  let code: string | null = null;
+
+  if (input.expiresInDays !== undefined) {
+    data.expiresAt =
+      input.expiresInDays === null
+        ? null
+        : new Date(Date.now() + Math.min(input.expiresInDays, 365) * 24 * 60 * 60 * 1000);
+    changed.push("expiresAt");
+  }
+
+  if (input.maxDownloads !== undefined) {
+    data.maxDownloads =
+      input.maxDownloads === null ? null : Math.min(Math.floor(input.maxDownloads), 10000);
+    changed.push("maxDownloads");
+  }
+
+  if (input.resetDownloadCount) {
+    data.downloadCount = 0;
+    changed.push("downloadCount");
+  }
+
+  if (input.password) {
+    const customCode = input.password.trim();
+    if (!/^[A-Za-z0-9]{4,16}$/.test(customCode)) {
+      throw Errors.invalid("提取码需为 4-16 位字母或数字");
+    }
+    code = customCode;
+    data.passwordHash = await hashPassword(customCode);
+    data.accessCode = encryptSecret(customCode);
+    changed.push("password");
+  } else if (input.regeneratePassword) {
+    code = generateShareCode(8);
+    data.passwordHash = await hashPassword(code);
+    data.accessCode = encryptSecret(code);
+    changed.push("password");
+  }
+
+  if (changed.length === 0) throw Errors.invalid("没有需要更新的内容");
+
+  const updated = await prisma.share.update({
+    where: { id: share.id },
+    data,
+    include: shareInclude,
+  });
+
+  await audit({
+    userId,
+    action: "share.update",
+    resourceType: "share",
+    resourceId: share.id,
+    metadata: {
+      ownerId: share.ownerId,
+      spaceId,
+      managerOverride,
+      changed,
+    },
+  });
+
+  return { share: mapShare(updated, userId), code };
 }
 
 /** 校验分享可用性并返回记录（目标已删除视为失效）。 */

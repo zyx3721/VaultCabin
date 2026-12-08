@@ -445,7 +445,7 @@ OnlyOffice 需要 Docker 和额外内存；未启用时自动回退浏览器端�
 - `/api/auth/*`：登录、会话、邮箱、密码、企业微信、统一认证中心
 - `/api/files/*`、`/api/folders/*`：文件、文件夹、版本、预览、下载、内容编辑
 - `/api/uploads/*`：分片上传初始化、分片、完成与取消
-- `/api/share/*`、`/api/shares/*`：公开分享与分享管理（`DELETE /api/shares/:id` 允许创建者或所属空间拥有者/管理员取消）
+- `/api/share/*`、`/api/shares/*`：公开分享与分享管理（`PATCH /api/shares/:id` 可续期、调整下载上限、重置次数或重新生成提取码；`DELETE /api/shares/:id` 允许创建者或所属空间拥有者/管理员取消）
 - `/api/spaces/*`：团队空间与成员（`GET /api/spaces` 同时返回有权访问的空间列表与当前用户默认空间；`PATCH /api/spaces/default` 设置或清除默认空间，传 `null` 表示个人空间；`GET /api/spaces/:id/members/candidates?query=` 为邀请成员提供已注册用户联想；`GET /api/spaces/:id/shares` 供空间拥有者/管理员查看空间内全部分享；`DELETE /api/spaces/:id` 仅空间拥有者可删除，空间内文件不进入回收站）
 - `/api/notifications/*`：站内通知（分享被下载、团队空间邀请等）
 - `/api/trash/*`：回收站

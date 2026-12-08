@@ -1,6 +1,6 @@
 "use client";
 
-import { Copy, Link2, Share2, Trash2, Users } from "lucide-react";
+import { Copy, Link2, Settings2, Share2, Trash2, Users } from "lucide-react";
 import { useEffect, useState } from "react";
 import useSWR from "swr";
 import { Badge, Button, EmptyState, Modal, Skeleton } from "@/components/ui";
@@ -39,6 +39,13 @@ export function SharesView() {
   const [spaceSelection, setSpaceSelection] = useState("");
   const [confirmDelete, setConfirmDelete] = useState<ShareView | null>(null);
   const [busy, setBusy] = useState(false);
+  const [manageTarget, setManageTarget] = useState<ShareView | null>(null);
+  const [manageExpiry, setManageExpiry] = useState("keep");
+  const [manageLimit, setManageLimit] = useState("keep");
+  const [resetCount, setResetCount] = useState(false);
+  const [regenerate, setRegenerate] = useState(false);
+  const [manageBusy, setManageBusy] = useState(false);
+  const [newCode, setNewCode] = useState<string | null>(null);
 
   const {
     data: mineData,
@@ -115,6 +122,54 @@ export function SharesView() {
       toast.error(error instanceof Error ? error.message : "取消失败");
     } finally {
       setBusy(false);
+    }
+  };
+
+  const openManage = (share: ShareView) => {
+    setManageTarget(share);
+    setManageExpiry("keep");
+    setManageLimit("keep");
+    setResetCount(false);
+    setRegenerate(false);
+    setNewCode(null);
+  };
+
+  const saveManage = async () => {
+    if (!manageTarget) return;
+    const payload: Record<string, unknown> = {};
+    if (manageExpiry !== "keep") {
+      payload.expiresInDays = manageExpiry === "permanent" ? null : Number(manageExpiry);
+    }
+    if (manageLimit !== "keep") {
+      payload.maxDownloads = manageLimit === "unlimited" ? null : Number(manageLimit);
+    }
+    if (resetCount) payload.resetDownloadCount = true;
+    if (regenerate) payload.regeneratePassword = true;
+    if (Object.keys(payload).length === 0) {
+      toast.error("请选择要修改的内容");
+      return;
+    }
+
+    setManageBusy(true);
+    try {
+      const result = await api.patch<{ share: ShareView; code: string | null }>(
+        `/api/shares/${manageTarget.id}`,
+        payload,
+      );
+      void mutateMine();
+      void mutateSpace();
+      if (result.code) {
+        setNewCode(result.code);
+        setManageTarget(result.share);
+        setRegenerate(false);
+      } else {
+        toast.success("分享设置已更新");
+        setManageTarget(null);
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "更新失败");
+    } finally {
+      setManageBusy(false);
     }
   };
 
@@ -299,6 +354,14 @@ export function SharesView() {
                           <Button
                             variant="ghost"
                             size="sm"
+                            onClick={() => openManage(share)}
+                          >
+                            <Settings2 className="size-3.5" />
+                            设置
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
                             className="text-danger hover:bg-danger-soft"
                             onClick={() => setConfirmDelete(share)}
                           >
@@ -323,6 +386,106 @@ export function SharesView() {
           ，访客输入提取码后即可查看和下载。若原文件已删除或分享已过期，链接会自动失效。团队空间分享仅空间拥有者和管理员可在此统一治理。
         </p>
       </div>
+
+      <Modal
+        open={Boolean(manageTarget)}
+        onClose={() => setManageTarget(null)}
+        title="分享设置"
+        footer={
+          newCode ? (
+            <Button onClick={() => setManageTarget(null)}>完成</Button>
+          ) : (
+            <>
+              <Button variant="secondary" onClick={() => setManageTarget(null)}>
+                取消
+              </Button>
+              <Button loading={manageBusy} onClick={() => void saveManage()}>
+                保存
+              </Button>
+            </>
+          )
+        }
+      >
+        {manageTarget ? (
+          <div className="space-y-4">
+            <p className="text-sm text-foreground">「{manageTarget.name}」</p>
+            {newCode ? (
+              <div className="rounded-lg border border-border bg-surface-muted/60 p-3">
+                <p className="text-xs text-muted">新提取码（仅显示一次）</p>
+                <div className="mt-1 flex items-center gap-2">
+                  <span className="font-mono text-base font-semibold text-foreground">
+                    {newCode}
+                  </span>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => {
+                      void copyText(newCode)
+                        .then(() => toast.success("提取码已复制"))
+                        .catch(() => toast.error("复制失败，请手动复制"));
+                    }}
+                  >
+                    复制
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <>
+                <div className="space-y-1.5">
+                  <p className="text-sm font-medium text-foreground">有效期</p>
+                  <SelectMenu
+                    ariaLabel="分享有效期"
+                    value={manageExpiry}
+                    onChange={setManageExpiry}
+                    options={[
+                      { value: "keep", label: "保持不变" },
+                      { value: "7", label: "7 天" },
+                      { value: "30", label: "30 天" },
+                      { value: "90", label: "90 天" },
+                      { value: "permanent", label: "永久有效" },
+                    ]}
+                    className="h-9 w-full"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <p className="text-sm font-medium text-foreground">下载次数上限</p>
+                  <SelectMenu
+                    ariaLabel="下载次数上限"
+                    value={manageLimit}
+                    onChange={setManageLimit}
+                    options={[
+                      { value: "keep", label: "保持不变" },
+                      { value: "1", label: "1 次" },
+                      { value: "10", label: "10 次" },
+                      { value: "100", label: "100 次" },
+                      { value: "unlimited", label: "不限次数" },
+                    ]}
+                    className="h-9 w-full"
+                  />
+                </div>
+                <label className="flex items-center gap-2 text-sm text-foreground">
+                  <input
+                    type="checkbox"
+                    checked={resetCount}
+                    onChange={(event) => setResetCount(event.target.checked)}
+                    className="accent-[var(--primary)]"
+                  />
+                  重置已下载次数
+                </label>
+                <label className="flex items-center gap-2 text-sm text-foreground">
+                  <input
+                    type="checkbox"
+                    checked={regenerate}
+                    onChange={(event) => setRegenerate(event.target.checked)}
+                    className="accent-[var(--primary)]"
+                  />
+                  重新生成提取码（仅显示一次）
+                </label>
+              </>
+            )}
+          </div>
+        ) : null}
+      </Modal>
 
       <Modal
         open={Boolean(confirmDelete)}

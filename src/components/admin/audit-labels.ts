@@ -36,6 +36,7 @@ export const ACTION_LABELS: Record<string, string> = {
   "share.delete": "取消分享",
   "share.view": "访问分享",
   "share.download": "分享下载",
+  "share.update": "更新分享设置",
   "share.verify.failed": "分享提取码错误",
   "trash.restore": "恢复内容",
   "trash.purge": "永久删除",
