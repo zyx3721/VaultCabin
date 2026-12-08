@@ -563,7 +563,7 @@ SELECT indexname FROM pg_indexes
 WHERE schemaname = 'public' AND tablename = 'file_access';
 ```
 
-应返回 2 行。也可以执行 `\d "file_access"` 检查字段与外键。
+应返回 3 行：主键索引 `file_access_pkey`、唯一索引 `file_access_userId_fileId_key` 与查询索引 `file_access_userId_accessedAt_idx`。也可以执行 `\d "file_access"` 检查字段与外键。
 
 **4. 可选：回填旧访问记录**
 
