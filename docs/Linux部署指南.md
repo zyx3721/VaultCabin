@@ -2,7 +2,7 @@
 
 本文档介绍在已安装 PostgreSQL 的 Linux 服务器上，使用 GitHub Release 提供的 standalone 应用包部署 VaultCabin 的完整流程。
 
-适用版本：v1.1.0 及后续采用相同打包结构的版本。
+适用版本：v1.1.1 及后续采用相同打包结构的版本。
 
 ## 1. 部署方式说明
 
@@ -38,7 +38,7 @@ node -v
 mkdir -p /data/vaultcabin
 cd /data/vaultcabin
 
-VERSION=1.1.0
+VERSION=1.1.1
 BASE=https://github.com/zyx3721/VaultCabin/releases/download/v${VERSION}
 
 curl -LO ${BASE}/vaultcabin-${VERSION}.tar.gz
@@ -63,7 +63,7 @@ tar -xzf vaultcabin-db-init-${VERSION}.tar.gz -C db-init --strip-components=1
 if [ -f app/VERSION ]; then
   cp app/VERSION VERSION
 else
-  echo "v1.1.0" > VERSION
+  echo "v1.1.1" > VERSION
 fi
 ```
 
@@ -346,7 +346,7 @@ sudo bash scripts/update-vaultcabin.sh --check
 sudo INSTALL_DIR=/data/vaultcabin bash scripts/update-vaultcabin.sh
 ```
 
-脚本不在当前目录时，使用实际路径；更新并通过健康检查后，再按 13.1 处理索引。
+脚本不在当前目录时，使用实际路径；更新并通过健康检查后，再按 13.1、13.2 处理数据库变更。
 
 也可以手动替换：
 
@@ -372,9 +372,9 @@ sudo systemctl start vaultcabin
 - `STORAGE_ROOT` 位于应用目录之外，升级不会影响文件数据。
 - 新版 `db-init` 只负责首次初始化，已存在的数据库不会重复建表。
 - Release 包不包含 pnpm、Prisma CLI 与 `prisma/schema.prisma`，不要直接执行 `pnpm db:push`。
-- `scripts/update-vaultcabin.sh` 只负责下载、替换应用与 `db-init` 包并重启，不执行数据库变更；更新完成后按 13.1 处理索引。
+- `scripts/update-vaultcabin.sh` 只负责下载、替换应用与 `db-init` 包并重启，不执行数据库变更；更新完成后按 13.1、13.2 处理数据库变更。
 - v1.1.0 仅新增分享查询索引，不影响功能，不执行也可以正常启动；如需同步索引，按 13.1 使用 `psql` 操作。
-- 包含「默认空间」功能的版本为 `users` 表新增 `defaultSpaceId` 字段，已有数据库需按 13.2 执行一次字段 SQL；不执行时设置默认空间会失败，其余功能不受影响。
+- v1.1.1 为 `users` 表新增 `defaultSpaceId` 字段，已有数据库必须按 13.2 执行一次字段 SQL；不执行时设置默认空间会失败，其余功能不受影响。
 - 如果新版本包含不兼容的表或字段变更，才需要清空目标数据库后重新执行 `db-init`；本项目不维护增量迁移脚本。
 
 ### 13.1 v1.1.0 分享索引同步（可选）
@@ -435,9 +435,9 @@ docker compose -f deploy/docker-compose.yml exec db psql -U vaultcabin -d vaultc
 
 数据库用户名和库名按实际 `.env` 调整。
 
-### 13.2 默认空间字段同步
+### 13.2 v1.1.1 默认空间字段同步（必须）
 
-包含「默认空间」功能的版本为 `users` 表新增 `defaultSpaceId` 字段和外键。`db-init` 只在首次建库时创建表结构，已有数据库需要手动执行一次本节 SQL；源码部署也可以直接执行 `pnpm db:push`。
+v1.1.1 为 `users` 表新增 `defaultSpaceId` 字段和外键。`db-init` 只在首次建库时创建表结构，已有数据库需要手动执行一次本节 SQL；源码部署也可以直接执行 `pnpm db:push`。
 
 **1. 连接数据库**
 
@@ -509,7 +509,7 @@ docker run -d \
   -e AUTH_SECRET=你的随机密钥 \
   -e RUN_DB_INIT=true \
   -v /data/vaultcabin/data/storage:/app/storage \
-  registry.cn-shenzhen.aliyuncs.com/zyx3721/vaultcabin:1.1.0
+  registry.cn-shenzhen.aliyuncs.com/zyx3721/vaultcabin:1.1.1
 ```
 
 首次启动可使用 `RUN_DB_INIT=true` 自动初始化，完成后删除该环境变量并重建容器。
