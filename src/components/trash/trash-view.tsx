@@ -155,7 +155,7 @@ export function TrashView() {
   };
 
   return (
-    <div className="mx-auto max-w-5xl space-y-4 p-4 lg:p-6">
+    <div className="mx-auto max-w-6xl space-y-4 p-4 lg:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold text-foreground">回收站</h2>
@@ -273,7 +273,8 @@ export function TrashView() {
                 </th>
                 <th className="px-4 py-2.5 text-left font-medium">名称</th>
                 <th className="hidden w-24 px-4 py-2.5 text-center font-medium sm:table-cell">大小</th>
-                <th className="hidden w-40 px-4 py-2.5 text-center font-medium md:table-cell">删除时间</th>
+                <th className="hidden w-36 px-4 py-2.5 text-center font-medium md:table-cell">删除时间</th>
+                <th className="hidden w-40 px-4 py-2.5 text-center font-medium lg:table-cell">保留时间</th>
                 <th className="w-44 px-4 py-2.5 text-center font-medium">操作</th>
               </tr>
             </thead>
@@ -309,8 +310,10 @@ export function TrashView() {
                     {item.kind === "file" ? formatBytes(item.size) : "-"}
                   </td>
                   <td className="hidden px-4 py-3 text-center text-xs text-muted md:table-cell">
-                    <p>{formatDate(item.deletedAt)}</p>
-                    <p className="text-[11px]">保留至 {formatDate(item.purgeAt)}</p>
+                    {formatDate(item.deletedAt)}
+                  </td>
+                  <td className="hidden px-4 py-3 text-center text-xs text-muted lg:table-cell">
+                    {formatDate(item.purgeAt)}
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex justify-center gap-2">
