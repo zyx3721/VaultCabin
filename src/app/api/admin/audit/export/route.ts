@@ -28,7 +28,7 @@ export const GET = apiRoute(async (request: Request) => {
   const header = ["时间", "用户", "邮箱", "动作", "资源类型", "资源ID", "IP", "User-Agent", "Metadata"];
   const lines = rows.map((row) =>
     [
-      row.createdAt,
+      row.createdAt instanceof Date ? row.createdAt.toISOString() : row.createdAt,
       row.user?.name ?? "",
       row.user?.email ?? "",
       row.action,
