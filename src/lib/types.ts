@@ -201,6 +201,7 @@ export type AdminUser = {
   usedBytes: number;
   status: string;
   createdAt: string;
+  authProviders: string[];
 };
 
 export type AdminSpace = {

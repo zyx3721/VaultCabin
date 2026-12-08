@@ -17,27 +17,68 @@ export type CreateUserInput = {
   quotaBytes: number;
 };
 
-export async function listUsers() {
-  const users = await prisma.user.findMany({
-    orderBy: { createdAt: "asc" },
-    select: {
-      id: true,
-      username: true,
-      email: true,
-      name: true,
-      role: true,
-      quotaBytes: true,
-      usedBytes: true,
-      status: true,
-      createdAt: true,
-      identities: { select: { provider: true } },
-    },
+export async function listUsers(options?: {
+  page?: number;
+  pageSize?: number;
+  query?: string;
+  role?: string;
+  status?: string;
+}) {
+  const page = Math.max(1, Math.floor(options?.page ?? 1));
+  const pageSize = Math.min(100, Math.max(1, Math.floor(options?.pageSize ?? 20)));
+  const query = options?.query?.trim();
+  const where: Prisma.UserWhereInput = {
+    ...(options?.role ? { role: options.role } : {}),
+    ...(options?.status ? { status: options.status } : {}),
+  };
+  if (query) {
+    where.OR = [
+      { username: { contains: query, mode: "insensitive" } },
+      { email: { contains: query, mode: "insensitive" } },
+      { name: { contains: query, mode: "insensitive" } },
+    ];
+  }
+
+  const [total, users] = await Promise.all([
+    prisma.user.count({ where }),
+    prisma.user.findMany({
+      where,
+      orderBy: { createdAt: "asc" },
+      skip: (page - 1) * pageSize,
+      take: pageSize,
+      select: {
+        id: true,
+        username: true,
+        email: true,
+        name: true,
+        role: true,
+        quotaBytes: true,
+        usedBytes: true,
+        status: true,
+        createdAt: true,
+        identities: { select: { provider: true } },
+      },
+    }),
+  ]);
+
+  return {
+    users: users.map((user) => ({
+      ...user,
+      authProviders: user.identities.map((identity) => identity.provider),
+      identities: undefined,
+    })),
+    total,
+    page,
+    pageSize,
+  };
+}
+
+export async function listUserOptions() {
+  return prisma.user.findMany({
+    where: { status: "active" },
+    orderBy: { name: "asc" },
+    select: { id: true, name: true, email: true },
   });
-  return users.map((user) => ({
-    ...user,
-    authProviders: user.identities.map((identity) => identity.provider),
-    identities: undefined,
-  }));
 }
 
 export async function createUser(actorId: string, input: CreateUserInput) {

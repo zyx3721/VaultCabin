@@ -1,10 +1,10 @@
 "use client";
 
-import { Activity, Search } from "lucide-react";
+import { Activity, Download, Search } from "lucide-react";
 import { useEffect, useState } from "react";
 import useSWR from "swr";
 import { ACTION_LABELS, AUDIT_ACTIONS } from "./audit-labels";
-import { Button, EmptyState, Skeleton } from "@/components/ui";
+import { Button, EmptyState, Modal, Skeleton } from "@/components/ui";
 import { ErrorState } from "@/components/ui/error-state";
 import {
   DateRangePicker,
@@ -16,6 +16,15 @@ import { api } from "@/lib/api";
 import { formatDate, formatIp } from "@/lib/format";
 import type { AuditLogRow } from "@/lib/types";
 
+function prettyMetadata(value: string | null): string {
+  if (!value) return "-";
+  try {
+    return JSON.stringify(JSON.parse(value), null, 2);
+  } catch {
+    return value;
+  }
+}
+
 export function AdminAudit() {
   const [page, setPage] = useState(1);
   const [actionFilter, setActionFilter] = useState("");
@@ -23,6 +32,7 @@ export function AdminAudit() {
   const [auditQuery, setAuditQuery] = useState("");
   const [range, setRange] = useState<DateTimeRange>(EMPTY_DATE_TIME_RANGE);
   const [pageInput, setPageInput] = useState("1");
+  const [detail, setDetail] = useState<AuditLogRow | null>(null);
 
   const auditParams = new URLSearchParams({ page: String(page), pageSize: "20" });
   if (actionFilter) auditParams.set("action", actionFilter);
@@ -34,6 +44,16 @@ export function AdminAudit() {
     auditParams.set("to", new Date(`${range.endDate}T${endTime}:59.999`).toISOString());
   }
   const auditKey = `/api/admin/audit?${auditParams.toString()}`;
+  const exportParams = new URLSearchParams();
+  if (actionFilter) exportParams.set("action", actionFilter);
+  if (auditQuery) exportParams.set("q", auditQuery);
+  if (range.startDate && range.endDate) {
+    const startTime = range.startTime || "00:00";
+    const endTime = range.endTime || "23:59";
+    exportParams.set("from", new Date(`${range.startDate}T${startTime}:00`).toISOString());
+    exportParams.set("to", new Date(`${range.endDate}T${endTime}:59.999`).toISOString());
+  }
+  const exportUrl = `/api/admin/audit/export?${exportParams.toString()}`;
   const { data: auditData, isLoading: auditLoading, error: auditError, mutate: mutateAudit } = useSWR<{
     total: number;
     page: number;
@@ -113,6 +133,14 @@ export function AdminAudit() {
               ]}
               className="h-8 text-xs"
             />
+
+            <a
+              href={exportUrl}
+              className="inline-flex h-8 items-center gap-1 rounded-lg border border-border bg-surface px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-surface-muted"
+            >
+              <Download className="size-3.5" />
+              导出 CSV
+            </a>
           </div>
         </div>
 
@@ -142,6 +170,7 @@ export function AdminAudit() {
                   <th className="w-32 px-4 py-2.5 text-center font-medium">动作</th>
                   <th className="px-4 py-2.5 text-center font-medium">资源</th>
                   <th className="w-36 px-4 py-2.5 text-center font-medium">IP</th>
+                  <th className="w-20 px-4 py-2.5 text-center font-medium">详情</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
@@ -173,6 +202,11 @@ export function AdminAudit() {
                     </td>
                     <td className="px-4 py-2.5 text-center text-xs text-muted">
                       {formatIp(row.ip)}
+                    </td>
+                    <td className="px-4 py-2.5 text-center">
+                      <Button variant="ghost" size="sm" onClick={() => setDetail(row)}>
+                        详情
+                      </Button>
                     </td>
                   </tr>
                 ))}
@@ -228,6 +262,49 @@ export function AdminAudit() {
           </div>
         </div>
       </section>
+
+      <Modal
+        open={Boolean(detail)}
+        onClose={() => setDetail(null)}
+        title="审计详情"
+        size="lg"
+        footer={
+          <Button variant="secondary" onClick={() => setDetail(null)}>
+            关闭
+          </Button>
+        }
+      >
+        {detail ? (
+          <div className="space-y-3 text-sm">
+            <div className="grid gap-2 sm:grid-cols-2">
+              <DetailItem label="时间" value={formatDate(detail.createdAt)} />
+              <DetailItem
+                label="操作者"
+                value={detail.user ? `${detail.user.name}（${detail.user.email}）` : "-"}
+              />
+              <DetailItem label="动作" value={ACTION_LABELS[detail.action] ?? detail.action} />
+              <DetailItem label="资源" value={`${detail.resourceType}${detail.resourceId ? ` #${detail.resourceId}` : ""}`} />
+              <DetailItem label="IP" value={formatIp(detail.ip)} />
+              <DetailItem label="User-Agent" value={detail.userAgent ?? "-"} />
+            </div>
+            <div>
+              <p className="text-xs font-medium text-muted">Metadata</p>
+              <pre className="thin-scrollbar mt-1 max-h-64 overflow-auto rounded-lg bg-surface-muted p-3 text-xs text-foreground">
+                {prettyMetadata(detail.metadata)}
+              </pre>
+            </div>
+          </div>
+        ) : null}
+      </Modal>
+    </div>
+  );
+}
+
+function DetailItem({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-lg border border-border px-3 py-2">
+      <p className="text-[11px] text-muted">{label}</p>
+      <p className="mt-0.5 break-all text-sm text-foreground">{value}</p>
     </div>
   );
 }

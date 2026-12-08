@@ -439,6 +439,44 @@ export async function updateSpaceMemberRole(
   return updated;
 }
 
+async function revokeMemberShares(userId: string, spaceId: string): Promise<number> {
+  const shares = await prisma.share.findMany({
+    where: {
+      ownerId: userId,
+      OR: [{ file: { is: { spaceId } } }, { folder: { is: { spaceId } } }],
+    },
+    select: { id: true },
+  });
+  if (shares.length > 0) {
+    await prisma.share.deleteMany({ where: { id: { in: shares.map((share) => share.id) } } });
+  }
+  return shares.length;
+}
+
+export async function leaveSpace(userId: string, spaceId: string): Promise<void> {
+  const scope = await resolveScope(userId, spaceId);
+  if (scope.role === "owner") {
+    throw Errors.forbidden("空间拥有者需先转让或删除空间");
+  }
+
+  const revokedShares = await revokeMemberShares(userId, spaceId);
+  await prisma.$transaction([
+    prisma.spaceMember.deleteMany({ where: { spaceId, userId } }),
+    prisma.user.updateMany({
+      where: { id: userId, defaultSpaceId: spaceId },
+      data: { defaultSpaceId: null },
+    }),
+  ]);
+
+  await audit({
+    userId,
+    action: "space.member.leave",
+    resourceType: "space",
+    resourceId: spaceId,
+    metadata: { revokedShares },
+  });
+}
+
 export async function removeSpaceMember(
   userId: string,
   spaceId: string,
@@ -453,13 +491,7 @@ export async function removeSpaceMember(
   if (!member) throw Errors.notFound("成员不存在");
 
   // 成员被移出空间后，其在本空间创建的分享应同步失效。
-  const shares = await prisma.share.findMany({
-    where: {
-      ownerId: member.userId,
-      OR: [{ file: { is: { spaceId } } }, { folder: { is: { spaceId } } }],
-    },
-    select: { id: true },
-  });
+  const revokedShares = await revokeMemberShares(member.userId, spaceId);
 
   await prisma.$transaction([
     prisma.spaceMember.delete({ where: { id: member.id } }),
@@ -467,7 +499,6 @@ export async function removeSpaceMember(
       where: { id: member.userId, defaultSpaceId: spaceId },
       data: { defaultSpaceId: null },
     }),
-    prisma.share.deleteMany({ where: { id: { in: shares.map((share) => share.id) } } }),
   ]);
 
   await audit({
@@ -478,7 +509,7 @@ export async function removeSpaceMember(
     metadata: {
       memberUserId: member.userId,
       role: member.role,
-      revokedShares: shares.length,
+      revokedShares,
     },
   });
 }

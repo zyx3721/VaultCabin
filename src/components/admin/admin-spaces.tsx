@@ -1,24 +1,47 @@
 "use client";
 
-import { FolderKanban, Trash2, UserRoundCog } from "lucide-react";
-import { useState } from "react";
+import { FolderKanban, Search, Trash2, UserRoundCog } from "lucide-react";
+import { useEffect, useState } from "react";
 import useSWR from "swr";
-import { Button, EmptyState, Modal, Select, Skeleton } from "@/components/ui";
+import { Button, EmptyState, Input, Modal, Select, Skeleton } from "@/components/ui";
 import { ErrorState } from "@/components/ui/error-state";
 import { useToast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
 import { formatDate } from "@/lib/format";
-import type { AdminSpace, AdminUser } from "@/lib/types";
+import type { AdminSpace } from "@/lib/types";
+
+type UserOption = { id: string; name: string; email: string };
 
 export function AdminSpaces() {
   const toast = useToast();
-  const { data, isLoading, error, mutate } = useSWR<{ spaces: AdminSpace[] }>(
-    "/api/admin/spaces",
+  const [page, setPage] = useState(1);
+  const [search, setSearch] = useState("");
+  const [query, setQuery] = useState("");
+  const { data, isLoading, error, mutate } = useSWR<{
+    spaces: AdminSpace[];
+    total: number;
+    page: number;
+    pageSize: number;
+  }>(
+    `/api/admin/spaces?page=${page}&pageSize=20${query ? `&q=${encodeURIComponent(query)}` : ""}`,
     api.get,
   );
-  const { data: usersData } = useSWR<{ users: AdminUser[] }>("/api/admin/users", api.get);
+  const { data: usersData } = useSWR<{ users: UserOption[] }>(
+    "/api/admin/users/options",
+    api.get,
+  );
   const spaces = data?.spaces ?? [];
   const users = usersData?.users ?? [];
+  const total = data?.total ?? 0;
+  const totalPages = Math.max(1, Math.ceil(total / (data?.pageSize ?? 20)));
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setQuery(search.trim());
+      setPage(1);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [search]);
 
   const [transferTarget, setTransferTarget] = useState<AdminSpace | null>(null);
   const [transferUserId, setTransferUserId] = useState("");
@@ -62,7 +85,7 @@ export function AdminSpaces() {
 
   const transferOptions = transferTarget
     ? users
-        .filter((user) => user.status === "active" && user.id !== transferTarget.ownerId)
+        .filter((user) => user.id !== transferTarget.ownerId)
         .map((user) => ({ value: user.id, label: `${user.name}（${user.email}）` }))
     : [];
 
@@ -78,7 +101,19 @@ export function AdminSpaces() {
       <section className="overflow-hidden rounded-xl border border-border bg-surface">
         <div className="flex items-center justify-between border-b border-border px-4 py-3">
           <h3 className="text-sm font-semibold text-foreground">空间列表</h3>
-          <span className="text-xs text-muted">共 {spaces.length} 个空间</span>
+          <div className="flex items-center gap-2">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted" />
+              <Input
+                placeholder="搜索空间或拥有者"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                className="h-8 w-56 pl-8 text-xs"
+                aria-label="搜索团队空间"
+              />
+            </div>
+            <span className="text-xs text-muted">共 {total} 个空间</span>
+          </div>
         </div>
 
         {isLoading ? (
@@ -159,6 +194,30 @@ export function AdminSpaces() {
             </table>
           </div>
         )}
+
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-3 text-xs text-muted">
+          <span>
+            第 {data?.page ?? page} / {totalPages} 页
+          </span>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={page <= 1}
+              onClick={() => setPage((current) => Math.max(1, current - 1))}
+            >
+              上一页
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={page >= totalPages}
+              onClick={() => setPage((current) => current + 1)}
+            >
+              下一页
+            </Button>
+          </div>
+        </div>
       </section>
 
       <Modal

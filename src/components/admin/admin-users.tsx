@@ -1,10 +1,10 @@
 "use client";
 
-import { Plus, Trash2, Users } from "lucide-react";
-import { useState } from "react";
+import { Plus, Search, Trash2, Users } from "lucide-react";
+import { useEffect, useState } from "react";
 import useSWR from "swr";
 import { UserDialog } from "./user-dialog";
-import { Badge, Button, EmptyState, Modal, Skeleton } from "@/components/ui";
+import { Badge, Button, EmptyState, Input, Modal, Skeleton } from "@/components/ui";
 import { ErrorState } from "@/components/ui/error-state";
 import { useToast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
@@ -13,18 +13,44 @@ import type { AdminUser } from "@/lib/types";
 
 type DialogState = { mode: "create" } | { mode: "edit"; user: AdminUser } | null;
 
+const AUTH_PROVIDER_LABELS: Record<string, string> = {
+  ldap: "LDAP",
+  wecom: "企业微信",
+};
+
+function authProviderLabel(providers: string[]): string {
+  if (providers.length === 0) return "本地账号";
+  return providers.map((provider) => AUTH_PROVIDER_LABELS[provider] ?? provider).join(" / ");
+}
+
 export function AdminUsers() {
   const toast = useToast();
+  const [page, setPage] = useState(1);
+  const [search, setSearch] = useState("");
+  const [query, setQuery] = useState("");
   const {
     data,
     isLoading,
     error,
     mutate,
-  } = useSWR<{ users: AdminUser[] }>("/api/admin/users", api.get);
+  } = useSWR<{ users: AdminUser[]; total: number; page: number; pageSize: number }>(
+    `/api/admin/users?page=${page}&pageSize=20${query ? `&q=${encodeURIComponent(query)}` : ""}`,
+    api.get,
+  );
   const [dialog, setDialog] = useState<DialogState>(null);
   const [deleteTarget, setDeleteTarget] = useState<AdminUser | null>(null);
   const [deleting, setDeleting] = useState(false);
   const users = data?.users ?? [];
+  const total = data?.total ?? 0;
+  const totalPages = Math.max(1, Math.ceil(total / (data?.pageSize ?? 20)));
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setQuery(search.trim());
+      setPage(1);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [search]);
 
   const remove = async () => {
     if (!deleteTarget) return;
@@ -59,7 +85,19 @@ export function AdminUsers() {
       <section className="overflow-hidden rounded-xl border border-border bg-surface">
         <div className="flex items-center justify-between border-b border-border px-4 py-3">
           <h3 className="text-sm font-semibold text-foreground">账号列表</h3>
-          <span className="text-xs text-muted">共 {users.length} 个账号</span>
+          <div className="flex items-center gap-2">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted" />
+              <Input
+                placeholder="搜索用户名、邮箱或姓名"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                className="h-8 w-56 pl-8 text-xs"
+                aria-label="搜索用户"
+              />
+            </div>
+            <span className="text-xs text-muted">共 {total} 个账号</span>
+          </div>
         </div>
 
         {isLoading ? (
@@ -104,6 +142,9 @@ export function AdminUsers() {
                       <td className="px-2 py-3 text-center">
                         <p className="truncate font-medium text-foreground">{user.name}</p>
                         <p className="truncate text-xs text-muted">{user.email}</p>
+                        <p className="truncate text-[11px] text-muted">
+                          {authProviderLabel(user.authProviders)}
+                        </p>
                       </td>
                       <td className="px-2 py-3 text-center">
                         <Badge tone={user.role === "admin" ? "primary" : "neutral"}>
@@ -167,6 +208,30 @@ export function AdminUsers() {
             </table>
           </div>
         )}
+
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-3 text-xs text-muted">
+          <span>
+            第 {data?.page ?? page} / {totalPages} 页
+          </span>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={page <= 1}
+              onClick={() => setPage((current) => Math.max(1, current - 1))}
+            >
+              上一页
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={page >= totalPages}
+              onClick={() => setPage((current) => current + 1)}
+            >
+              下一页
+            </Button>
+          </div>
+        </div>
       </section>
 
       {dialog ? (

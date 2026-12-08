@@ -50,10 +50,12 @@ export const ACTION_LABELS: Record<string, string> = {
   "space.member.add": "邀请空间成员",
   "space.member.update": "调整成员角色",
   "space.member.remove": "移除空间成员",
+  "space.member.leave": "退出团队空间",
   "space.default.update": "设置默认空间",
   "admin.user.create": "创建用户",
   "admin.user.update": "更新用户",
   "admin.user.delete": "删除用户",
+  "admin.audit.export": "导出审计日志",
 };
 
 export const AUDIT_ACTIONS = Object.keys(ACTION_LABELS);

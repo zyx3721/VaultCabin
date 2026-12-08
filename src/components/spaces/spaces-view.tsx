@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, Pencil, Plus, Trash2, Users } from "lucide-react";
+import { ArrowRight, LogOut, Pencil, Plus, Trash2, Users } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import useSWR from "swr";
@@ -32,6 +32,8 @@ export function SpacesView() {
   const [deleteTarget, setDeleteTarget] = useState<SpaceView | null>(null);
   const [deleteConfirmName, setDeleteConfirmName] = useState("");
   const [deleting, setDeleting] = useState(false);
+  const [leaveTarget, setLeaveTarget] = useState<SpaceView | null>(null);
+  const [leaving, setLeaving] = useState(false);
 
   const createSpace = async () => {
     const name = createName.trim();
@@ -87,6 +89,21 @@ export function SpacesView() {
       toast.error(error instanceof Error ? error.message : "删除失败");
     } finally {
       setDeleting(false);
+    }
+  };
+
+  const leaveSpace = async () => {
+    if (!leaveTarget) return;
+    setLeaving(true);
+    try {
+      await api.post(`/api/spaces/${leaveTarget.id}/leave`);
+      toast.success(`已退出空间「${leaveTarget.name}」`);
+      setLeaveTarget(null);
+      await mutate();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "退出空间失败");
+    } finally {
+      setLeaving(false);
     }
   };
 
@@ -192,6 +209,17 @@ export function SpacesView() {
                       重命名
                     </Button>
                   ) : null}
+                  {space.role !== "owner" ? (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="text-danger hover:bg-danger-soft"
+                      onClick={() => setLeaveTarget(space)}
+                    >
+                      <LogOut className="size-3.5" />
+                      离开
+                    </Button>
+                  ) : null}
                 </div>
               </div>
             );
@@ -276,6 +304,29 @@ export function SpacesView() {
             autoFocus
           />
         </form>
+      </Modal>
+
+      <Modal
+        open={Boolean(leaveTarget)}
+        onClose={() => setLeaveTarget(null)}
+        title="退出团队空间"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setLeaveTarget(null)}>
+              取消
+            </Button>
+            <Button variant="danger" loading={leaving} onClick={() => void leaveSpace()}>
+              退出空间
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm text-foreground">
+          确定要退出「{leaveTarget?.name}」吗？
+        </p>
+        <p className="mt-2 text-xs text-muted">
+          退出后你将失去该空间的访问权限，在本空间创建的分享会同步失效；空间内文件不会被删除。
+        </p>
       </Modal>
 
       <Modal

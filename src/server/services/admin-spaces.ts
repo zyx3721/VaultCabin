@@ -2,26 +2,54 @@ import { prisma } from "@/server/db/client";
 import { audit } from "@/server/audit";
 import { Errors } from "@/server/http/errors";
 
-export async function listAdminSpaces() {
-  const spaces = await prisma.space.findMany({
-    orderBy: { createdAt: "desc" },
-    include: {
-      owner: { select: { id: true, name: true, email: true } },
-      _count: { select: { members: true, folders: true, files: true } },
-    },
-  });
+export async function listAdminSpaces(options?: {
+  page?: number;
+  pageSize?: number;
+  query?: string;
+}) {
+  const page = Math.max(1, Math.floor(options?.page ?? 1));
+  const pageSize = Math.min(100, Math.max(1, Math.floor(options?.pageSize ?? 20)));
+  const query = options?.query?.trim();
+  const where = query
+    ? {
+        OR: [
+          { name: { contains: query, mode: "insensitive" as const } },
+          { owner: { is: { name: { contains: query, mode: "insensitive" as const } } } },
+          { owner: { is: { email: { contains: query, mode: "insensitive" as const } } } },
+        ],
+      }
+    : {};
 
-  return spaces.map((space) => ({
-    id: space.id,
-    name: space.name,
-    ownerId: space.ownerId,
-    ownerName: space.owner.name,
-    ownerEmail: space.owner.email,
-    memberCount: space._count.members,
-    folderCount: space._count.folders,
-    fileCount: space._count.files,
-    createdAt: space.createdAt.toISOString(),
-  }));
+  const [total, spaces] = await Promise.all([
+    prisma.space.count({ where }),
+    prisma.space.findMany({
+      where,
+      orderBy: { createdAt: "desc" },
+      skip: (page - 1) * pageSize,
+      take: pageSize,
+      include: {
+        owner: { select: { id: true, name: true, email: true } },
+        _count: { select: { members: true, folders: true, files: true } },
+      },
+    }),
+  ]);
+
+  return {
+    spaces: spaces.map((space) => ({
+      id: space.id,
+      name: space.name,
+      ownerId: space.ownerId,
+      ownerName: space.owner.name,
+      ownerEmail: space.owner.email,
+      memberCount: space._count.members,
+      folderCount: space._count.folders,
+      fileCount: space._count.files,
+      createdAt: space.createdAt.toISOString(),
+    })),
+    total,
+    page,
+    pageSize,
+  };
 }
 
 export async function transferSpace(
