@@ -1,3 +1,4 @@
+import { fileExtension, isNativeImageFile, isSvgFile } from "@/lib/format";
 import { openBlobStream } from "@/server/storage/local";
 
 type RangeResult = { start: number; end: number } | "invalid" | null;
@@ -82,11 +83,24 @@ export async function buildFileResponse(input: {
 }
 
 /** 预览内容类型白名单：拒绝 SVG 等可执行内容内联渲染。 */
-export function previewContentType(mimeType: string): { inline: boolean; contentType: string } {
+export function previewContentType(
+  mimeType: string,
+  name = "",
+): { inline: boolean; contentType: string } {
   const mime = mimeType.split(";")[0].trim().toLowerCase();
 
-  if (mime === "image/svg+xml") {
+  if (isSvgFile(name, mimeType)) {
     return { inline: false, contentType: "application/octet-stream" };
+  }
+  if (isNativeImageFile(name, mimeType)) {
+    const ext = fileExtension(name);
+    return {
+      inline: true,
+      contentType:
+        ext === "bmp" || mime === "image/bmp" || mime === "image/x-ms-bmp"
+          ? "image/bmp"
+          : "image/x-icon",
+    };
   }
   if (
     mime.startsWith("image/") ||

@@ -1,28 +1,25 @@
 "use client";
 
-import {
-  Code2,
-  Download,
-  Eye,
-  Loader2,
-  Maximize2,
-  Minimize2,
-} from "lucide-react";
+import { Code2, Download, Eye, Loader2, Maximize2, Minimize2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button, IconButton, Modal } from "@/components/ui";
 import {
   fileKind,
   formatBytes,
   isCodeFile,
+  isGifFile,
   isMarkdownFile,
+  isSvgFile,
   isTextSniffableFile,
 } from "@/lib/format";
 import { isLikelyTextBytes, TEXT_PROBE_BYTES } from "@/lib/text-sniff";
 import { cn } from "@/lib/cn";
 import type { FileView } from "@/lib/types";
 import { CodePreview } from "./code-preview";
+import { ImagePreview } from "./image-preview";
 import { MarkdownContent } from "./markdown-content";
 import { OnlyOfficePreview } from "./onlyoffice-editor";
+import { SvgPreview } from "./svg-preview";
 
 export function PreviewModal({
   item,
@@ -36,6 +33,8 @@ export function PreviewModal({
   downloadUrl?: string;
 }) {
   const kind = fileKind(item.name, item.mimeType);
+  const isSvg = isSvgFile(item.name, item.mimeType);
+  const isGif = isGifFile(item.name, item.mimeType);
   const sniffable = isTextSniffableFile(item.name, item.mimeType);
   const emptySniffable = sniffable && item.size === 0;
   const previewUrl = previewUrlProp ?? `/api/files/${item.id}/preview`;
@@ -164,22 +163,25 @@ export function PreviewModal({
       }
     >
       {kind === "image" ? (
-        <div
-          className={cn(
-            "flex items-center justify-center",
-            maximized && "min-h-0 flex-1",
-          )}
-        >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
+        isSvg ? (
+          <div className={cn("flex items-center justify-center", maximized && "min-h-0 flex-1")}>
+            <SvgPreview
+              key={previewUrl}
+              src={previewUrl}
+              name={item.name}
+              size={item.size}
+              maximized={maximized}
+            />
+          </div>
+        ) : (
+          <ImagePreview
+            key={previewUrl}
             src={previewUrl}
-            alt={item.name}
-            className={cn(
-              "mx-auto rounded-lg object-contain",
-              maximized ? "max-h-full max-w-full" : "max-h-[65dvh]",
-            )}
+            name={item.name}
+            isGif={isGif}
+            maximized={maximized}
           />
-        </div>
+        )
       ) : null}
 
       {kind === "video" ? (

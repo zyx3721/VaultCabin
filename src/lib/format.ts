@@ -27,16 +27,7 @@ export function fileExtension(name: string): string {
 }
 
 export type FileKind =
-  | "image"
-  | "video"
-  | "audio"
-  | "pdf"
-  | "text"
-  | "word"
-  | "sheet"
-  | "slides"
-  | "archive"
-  | "file";
+  "image" | "video" | "audio" | "pdf" | "text" | "word" | "sheet" | "slides" | "archive" | "file";
 
 export function fileKind(name: string, mimeType?: string | null): FileKind {
   const mime = (mimeType ?? "").toLowerCase();
@@ -72,7 +63,29 @@ export function fileKind(name: string, mimeType?: string | null): FileKind {
   }
   if (mime.startsWith("text/") || mime === "application/json") return "text";
 
-  if (["png", "jpg", "jpeg", "gif", "webp", "bmp", "avif", "svg"].includes(ext)) return "image";
+  if (
+    [
+      "png",
+      "apng",
+      "jpg",
+      "jpeg",
+      "jpe",
+      "jfif",
+      "gif",
+      "webp",
+      "bmp",
+      "avif",
+      "ico",
+      "cur",
+      "tif",
+      "tiff",
+      "heic",
+      "heif",
+      "svg",
+    ].includes(ext)
+  ) {
+    return "image";
+  }
   if (["mp4", "webm", "mov", "mkv", "avi"].includes(ext)) return "video";
   if (["mp3", "wav", "ogg", "flac", "m4a", "aac"].includes(ext)) return "audio";
   if (ext === "pdf") return "pdf";
@@ -163,6 +176,29 @@ export function fileKind(name: string, mimeType?: string | null): FileKind {
   }
   if (["zip", "rar", "7z", "tar", "gz", "bz2", "xz"].includes(ext)) return "archive";
   return "file";
+}
+
+export function isSvgFile(name: string, mimeType?: string | null): boolean {
+  const mime = (mimeType ?? "").split(";")[0].trim().toLowerCase();
+  return mime === "image/svg+xml" || fileExtension(name) === "svg";
+}
+
+export function isGifFile(name: string, mimeType?: string | null): boolean {
+  const mime = (mimeType ?? "").split(";")[0].trim().toLowerCase();
+  return mime === "image/gif" || fileExtension(name) === "gif";
+}
+
+/** sharp 不支持解码、但浏览器可原生渲染的图片格式。 */
+export function isNativeImageFile(name: string, mimeType?: string | null): boolean {
+  const mime = (mimeType ?? "").split(";")[0].trim().toLowerCase();
+  const ext = fileExtension(name);
+  return (
+    mime === "image/bmp" ||
+    mime === "image/x-ms-bmp" ||
+    mime === "image/x-icon" ||
+    mime === "image/vnd.microsoft.icon" ||
+    ["bmp", "ico", "cur"].includes(ext)
+  );
 }
 
 /** 无扩展名且 MIME 未识别的文件，预览时按内容探测是否为文本。 */

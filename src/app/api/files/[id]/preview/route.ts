@@ -12,7 +12,7 @@ export const GET = apiRoute(
 
     const file = await getFileForDownload(user.id, id);
     const stat = await blobStat(file.blob.storageKey);
-    const preview = previewContentType(file.mimeType);
+    const preview = previewContentType(file.mimeType, file.name);
 
     const response = await buildFileResponse({
       storageKey: file.blob.storageKey,

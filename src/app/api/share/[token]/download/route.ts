@@ -48,7 +48,7 @@ export const GET = apiRoute(
     const file = await getSharedFileForDownload(share, fileId);
     const stat = await blobStat(file.blob.storageKey);
     const preview = inline
-      ? previewContentType(file.mimeType)
+      ? previewContentType(file.mimeType, file.name)
       : { inline: false, contentType: file.mimeType };
 
     const response = await buildFileResponse({

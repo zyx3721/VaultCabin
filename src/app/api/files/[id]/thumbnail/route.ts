@@ -2,6 +2,7 @@ import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { Readable } from "node:stream";
 import sharp from "sharp";
+import { fileKind, isNativeImageFile, isSvgFile } from "@/lib/format";
 import { requireUser } from "@/server/auth/session";
 import { Errors } from "@/server/http/errors";
 import { apiRoute } from "@/server/http/response";
@@ -23,7 +24,11 @@ export const GET = apiRoute(
     const { id } = await context.params;
 
     const file = await getFileForDownload(user.id, id);
-    if (!file.mimeType.startsWith("image/") || file.mimeType === "image/svg+xml") {
+    if (
+      fileKind(file.name, file.mimeType) !== "image" ||
+      isSvgFile(file.name, file.mimeType) ||
+      isNativeImageFile(file.name, file.mimeType)
+    ) {
       throw Errors.notFound("该文件没有可用缩略图");
     }
 
@@ -61,16 +66,13 @@ export const GET = apiRoute(
       }
     }
 
-    return new Response(
-      Readable.toWeb(createReadStream(thumbnailPath)) as ReadableStream,
-      {
-        headers: {
-          "Content-Type": "image/webp",
-          "Content-Length": String(size),
-          "Cache-Control": "private, max-age=86400",
-          "X-Content-Type-Options": "nosniff",
-        },
+    return new Response(Readable.toWeb(createReadStream(thumbnailPath)) as ReadableStream, {
+      headers: {
+        "Content-Type": "image/webp",
+        "Content-Length": String(size),
+        "Cache-Control": "private, max-age=86400",
+        "X-Content-Type-Options": "nosniff",
       },
-    );
+    });
   },
 );
