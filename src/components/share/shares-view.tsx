@@ -8,6 +8,7 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { useToast } from "@/components/ui/toast";
 import { FileIcon } from "@/components/files/file-icon";
 import { api } from "@/lib/api";
+import { copyText } from "@/lib/clipboard";
 import { formatDate } from "@/lib/format";
 import type { ShareView } from "@/lib/types";
 
@@ -39,7 +40,7 @@ export function SharesView() {
     try {
       const link = `${window.location.origin}/s/${share.token}`;
       const text = share.accessCode ? `${link} 提取码：${share.accessCode}` : link;
-      await navigator.clipboard.writeText(text);
+      await copyText(text);
       toast.success(share.accessCode ? "链接和提取码已复制" : "分享链接已复制");
     } catch {
       toast.error("复制失败，请手动复制");

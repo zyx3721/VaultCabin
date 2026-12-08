@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Button, Input, Modal, Select } from "@/components/ui";
 import { useToast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
+import { copyText } from "@/lib/clipboard";
 import type { CreatedShare, ItemView } from "@/lib/types";
 
 export function ShareDialog({
@@ -57,7 +58,7 @@ export function ShareDialog({
   const copy = async () => {
     if (!created) return;
     try {
-      await navigator.clipboard.writeText(`${shareLink} 提取码：${created.code}`);
+      await copyText(`${shareLink} 提取码：${created.code}`);
       setCopied(true);
       toast.success("链接和提取码已复制");
       window.setTimeout(() => setCopied(false), 2000);

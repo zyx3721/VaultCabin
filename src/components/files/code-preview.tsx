@@ -3,6 +3,7 @@
 import { Check, Copy } from "lucide-react";
 import { useEffect, useState } from "react";
 import { cn } from "@/lib/cn";
+import { copyText } from "@/lib/clipboard";
 import { codeLanguage } from "@/lib/format";
 
 const MAX_HIGHLIGHT_BYTES = 300000;
@@ -44,7 +45,7 @@ export function CodePreview({
 
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(content);
+      await copyText(content);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1600);
     } catch {
