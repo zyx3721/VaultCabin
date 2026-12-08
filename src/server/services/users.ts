@@ -114,9 +114,8 @@ export async function updateUser(actorId: string, userId: string, input: UpdateU
     }
   }
   if (input.name !== undefined) {
-    const name = input.name.trim();
-    if (!name) throw Errors.invalid("显示名称不能为空");
-    data.name = name;
+    // 留空时回退到用户名，与新建用户的规则保持一致。
+    data.name = input.name.trim() || user.username || user.email;
   }
   if (input.quotaBytes !== undefined) {
     if (input.quotaBytes < user.usedBytes) {

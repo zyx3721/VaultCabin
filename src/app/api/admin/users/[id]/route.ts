@@ -5,7 +5,7 @@ import { deleteUser, updateUser } from "@/server/services/users";
 
 const updateSchema = z.object({
   email: z.string().trim().toLowerCase().email("请输入有效的邮箱").optional(),
-  name: z.string().trim().min(1).max(64).optional(),
+  name: z.string().trim().max(64).optional(),
   quotaBytes: z.number().int().min(0).optional(),
   status: z.enum(["active", "disabled"]).optional(),
   role: z.enum(["admin", "user"]).optional(),
