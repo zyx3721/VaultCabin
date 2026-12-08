@@ -58,7 +58,7 @@ export const GET = apiRoute(
       mimeType: preview.contentType,
       filename: file.name,
       inline: preview.inline,
-      cacheControl: "private, max-age=300",
+      cacheControl: "no-store",
     });
 
     // 限次分享下内联预览与分段请求也计入次数，避免绕过下载上限；
