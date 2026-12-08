@@ -300,16 +300,13 @@ export async function deleteUser(actorId: string, userId: string) {
   });
 }
 
-export async function listAuditLogs(
-  page: number,
-  pageSize: number,
+function buildAuditLogWhere(
   action?: string,
   query?: string,
   from?: Date,
   to?: Date,
-) {
+): Prisma.AuditLogWhereInput {
   const where: Prisma.AuditLogWhereInput = {};
-
   if (action) where.action = action;
   if (query) {
     where.OR = [
@@ -327,6 +324,18 @@ export async function listAuditLogs(
       ...(to ? { lte: to } : {}),
     };
   }
+  return where;
+}
+
+export async function listAuditLogs(
+  page: number,
+  pageSize: number,
+  action?: string,
+  query?: string,
+  from?: Date,
+  to?: Date,
+) {
+  const where = buildAuditLogWhere(action, query, from, to);
 
   const [total, rows] = await Promise.all([
     prisma.auditLog.count({ where }),
@@ -340,6 +349,18 @@ export async function listAuditLogs(
   ]);
 
   return { total, page, pageSize, rows };
+}
+
+export async function clearAuditLogs(
+  action?: string,
+  query?: string,
+  from?: Date,
+  to?: Date,
+): Promise<number> {
+  const result = await prisma.auditLog.deleteMany({
+    where: buildAuditLogWhere(action, query, from, to),
+  });
+  return result.count;
 }
 
 function dayKey(date: Date): string {

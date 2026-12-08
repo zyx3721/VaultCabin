@@ -1,6 +1,7 @@
 import { requireAdmin } from "@/server/auth/session";
+import { audit } from "@/server/audit";
 import { apiRoute, ok } from "@/server/http/response";
-import { listAuditLogs } from "@/server/services/users";
+import { clearAuditLogs, listAuditLogs } from "@/server/services/users";
 
 function parseDate(value: string | null): Date | undefined {
   if (!value) return undefined;
@@ -19,4 +20,22 @@ export const GET = apiRoute(async (request: Request) => {
   const to = parseDate(url.searchParams.get("to"));
 
   return ok(await listAuditLogs(page, pageSize, action, query, from, to));
+});
+
+export const DELETE = apiRoute(async (request: Request) => {
+  const admin = await requireAdmin();
+  const url = new URL(request.url);
+  const action = url.searchParams.get("action") || undefined;
+  const query = url.searchParams.get("q")?.trim() || undefined;
+  const from = parseDate(url.searchParams.get("from"));
+  const to = parseDate(url.searchParams.get("to"));
+
+  const deleted = await clearAuditLogs(action, query, from, to);
+  await audit({
+    userId: admin.id,
+    action: "admin.audit.clear",
+    resourceType: "audit",
+    metadata: { deleted, action, query, from, to },
+  });
+  return ok({ deleted });
 });

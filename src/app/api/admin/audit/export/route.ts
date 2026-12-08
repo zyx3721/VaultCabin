@@ -2,6 +2,12 @@ import { requireAdmin } from "@/server/auth/session";
 import { audit } from "@/server/audit";
 import { apiRoute } from "@/server/http/response";
 import { listAuditLogs } from "@/server/services/users";
+import {
+  buildAuditExportFile,
+  isAuditExportFormat,
+  parseAuditExportFields,
+  sanitizeAuditExportName,
+} from "@/server/services/audit-export";
 
 function parseDate(value: string | null): Date | undefined {
   if (!value) return undefined;
@@ -9,12 +15,7 @@ function parseDate(value: string | null): Date | undefined {
   return Number.isNaN(date.getTime()) ? undefined : date;
 }
 
-function csvCell(value: unknown): string {
-  const text = String(value ?? "");
-  // 防止以公式字符开头的单元格在 Excel 中被执行。
-  const safe = /^[=+\-@]/.test(text) ? `'${text}` : text;
-  return `"${safe.replace(/"/g, '""')}"`;
-}
+const MAX_EXPORT_ROWS = 10000;
 
 export const GET = apiRoute(async (request: Request) => {
   const admin = await requireAdmin();
@@ -23,37 +24,26 @@ export const GET = apiRoute(async (request: Request) => {
   const query = url.searchParams.get("q")?.trim() || undefined;
   const from = parseDate(url.searchParams.get("from"));
   const to = parseDate(url.searchParams.get("to"));
+  const formatParam = url.searchParams.get("format");
+  const format = isAuditExportFormat(formatParam) ? formatParam : "xlsx";
+  const fields = parseAuditExportFields(url.searchParams.get("fields"));
+  const filename = sanitizeAuditExportName(url.searchParams.get("name"));
 
-  const { rows } = await listAuditLogs(1, 5000, action, query, from, to);
-  const header = ["时间", "用户", "邮箱", "动作", "资源类型", "资源ID", "IP", "User-Agent", "Metadata"];
-  const lines = rows.map((row) =>
-    [
-      row.createdAt instanceof Date ? row.createdAt.toISOString() : row.createdAt,
-      row.user?.name ?? "",
-      row.user?.email ?? "",
-      row.action,
-      row.resourceType,
-      row.resourceId ?? "",
-      row.ip ?? "",
-      row.userAgent ?? "",
-      row.metadata ?? "",
-    ]
-      .map(csvCell)
-      .join(","),
-  );
-  const csv = `\uFEFF${[header.map(csvCell).join(","), ...lines].join("\r\n")}`;
+  const { rows } = await listAuditLogs(1, MAX_EXPORT_ROWS, action, query, from, to);
+  const file = await buildAuditExportFile(rows, fields, format);
 
   await audit({
     userId: admin.id,
     action: "admin.audit.export",
     resourceType: "audit",
-    metadata: { count: rows.length, action, query, from, to },
+    metadata: { count: rows.length, format, fields, action, query, from, to },
   });
 
-  return new Response(csv, {
+  const encodedName = encodeURIComponent(`${filename}.${file.extension}`);
+  return new Response(file.body as unknown as BodyInit, {
     headers: {
-      "Content-Type": "text/csv; charset=utf-8",
-      "Content-Disposition": `attachment; filename="vaultcabin-audit-${Date.now()}.csv"`,
+      "Content-Type": file.contentType,
+      "Content-Disposition": `attachment; filename="vaultcabin-audit-${Date.now()}.${file.extension}"; filename*=UTF-8''${encodedName}`,
       "Cache-Control": "no-store",
     },
   });

@@ -452,7 +452,7 @@ Except for public sharing and login endpoints, APIs require a session cookie. Ma
 - `/api/spaces/*` — team spaces and members (`GET /api/spaces` returns both the accessible spaces and the current default space; member lists support `page/pageSize`; `PATCH /api/spaces/default` sets or clears the default space, with `null` meaning personal space; `GET /api/spaces/:id/members/candidates?query=` suggests registered users while inviting members; `GET /api/spaces/:id/shares` lets space owners/admins review all shares in the space; `POST /api/spaces/:id/leave` lets non-owner members leave a space; `DELETE /api/spaces/:id` is owner-only and permanently removes the space content)
 - `/api/notifications/*` — in-app notifications (share downloads, team space invitations, etc.; supports per-item read/delete, mark-all-read and clear)
 - `/api/trash/*` — trash (`GET /api/trash` supports `page/pageSize` and returns original path, retention days and purge time; expired content is lazily purged based on `TRASH_RETENTION_DAYS`; supports restore, purge, empty and batch operations)
-- `/api/admin/*` — user and space lists (paginated/searchable with `page/pageSize/q`), global share governance (`GET /api/admin/shares` with pagination, view/download stats), audit (filters and CSV export), authentication settings, overview
+- `/api/admin/*` — user and space lists (paginated/searchable with `page/pageSize/q`), global share governance (`GET /api/admin/shares` with pagination, view/download stats), audit (filters, field-selected export as XLSX/XLS/CSV/TXT, clear by current filters), authentication settings, overview
 - `/api/onlyoffice/*` — OnlyOffice config, source file fetch and save callback
 - `GET /api/health` — health check
 

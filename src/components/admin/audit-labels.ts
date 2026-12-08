@@ -56,6 +56,7 @@ export const ACTION_LABELS: Record<string, string> = {
   "admin.user.update": "更新用户",
   "admin.user.delete": "删除用户",
   "admin.audit.export": "导出审计日志",
+  "admin.audit.clear": "清空审计日志",
 };
 
 export const AUDIT_ACTIONS = Object.keys(ACTION_LABELS);

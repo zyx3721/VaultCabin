@@ -1,9 +1,10 @@
 "use client";
 
-import { Activity, Download, Search } from "lucide-react";
+import { Activity, Download, Search, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import useSWR from "swr";
 import { ACTION_LABELS, AUDIT_ACTIONS } from "./audit-labels";
+import { AuditExportDialog } from "./audit-export-dialog";
 import { Button, EmptyState, Modal, Skeleton } from "@/components/ui";
 import { ErrorState } from "@/components/ui/error-state";
 import {
@@ -12,6 +13,7 @@ import {
   type DateTimeRange,
 } from "@/components/ui/date-range-picker";
 import { SelectMenu } from "@/components/ui/select-menu";
+import { useToast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
 import { formatDate, formatIp } from "@/lib/format";
 import type { AuditLogRow } from "@/lib/types";
@@ -26,6 +28,7 @@ function prettyMetadata(value: string | null): string {
 }
 
 export function AdminAudit() {
+  const toast = useToast();
   const [page, setPage] = useState(1);
   const [actionFilter, setActionFilter] = useState("");
   const [auditSearch, setAuditSearch] = useState("");
@@ -33,6 +36,9 @@ export function AdminAudit() {
   const [range, setRange] = useState<DateTimeRange>(EMPTY_DATE_TIME_RANGE);
   const [pageInput, setPageInput] = useState("1");
   const [detail, setDetail] = useState<AuditLogRow | null>(null);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [clearOpen, setClearOpen] = useState(false);
+  const [clearing, setClearing] = useState(false);
 
   const auditParams = new URLSearchParams({ page: String(page), pageSize: "20" });
   if (actionFilter) auditParams.set("action", actionFilter);
@@ -44,16 +50,16 @@ export function AdminAudit() {
     auditParams.set("to", new Date(`${range.endDate}T${endTime}:59.999`).toISOString());
   }
   const auditKey = `/api/admin/audit?${auditParams.toString()}`;
-  const exportParams = new URLSearchParams();
-  if (actionFilter) exportParams.set("action", actionFilter);
-  if (auditQuery) exportParams.set("q", auditQuery);
+  const filterParams: Record<string, string> = {};
+  if (actionFilter) filterParams.action = actionFilter;
+  if (auditQuery) filterParams.q = auditQuery;
   if (range.startDate && range.endDate) {
     const startTime = range.startTime || "00:00";
     const endTime = range.endTime || "23:59";
-    exportParams.set("from", new Date(`${range.startDate}T${startTime}:00`).toISOString());
-    exportParams.set("to", new Date(`${range.endDate}T${endTime}:59.999`).toISOString());
+    filterParams.from = new Date(`${range.startDate}T${startTime}:00`).toISOString();
+    filterParams.to = new Date(`${range.endDate}T${endTime}:59.999`).toISOString();
   }
-  const exportUrl = `/api/admin/audit/export?${exportParams.toString()}`;
+  const filterQuery = new URLSearchParams(filterParams).toString();
   const { data: auditData, isLoading: auditLoading, error: auditError, mutate: mutateAudit } = useSWR<{
     total: number;
     page: number;
@@ -77,6 +83,24 @@ export function AdminAudit() {
     const clamped = Math.min(totalPages, Math.max(1, Math.floor(next) || 1));
     setPage(clamped);
     setPageInput(String(clamped));
+  };
+
+  const clearLogs = async () => {
+    setClearing(true);
+    try {
+      const result = await api.delete<{ deleted: number }>(
+        `/api/admin/audit${filterQuery ? `?${filterQuery}` : ""}`,
+      );
+      toast.success(`已清空 ${result.deleted} 条审计日志`);
+      setClearOpen(false);
+      setPage(1);
+      setPageInput("1");
+      await mutateAudit();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "清空审计日志失败");
+    } finally {
+      setClearing(false);
+    }
   };
 
   return (
@@ -134,13 +158,25 @@ export function AdminAudit() {
               className="h-8 text-xs"
             />
 
-            <a
-              href={exportUrl}
-              className="inline-flex h-8 items-center gap-1 rounded-lg border border-border bg-surface px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-surface-muted"
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setExportOpen(true)}
+              disabled={!auditData?.total}
             >
               <Download className="size-3.5" />
-              导出 CSV
-            </a>
+              导出
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="text-danger hover:bg-danger-soft"
+              onClick={() => setClearOpen(true)}
+              disabled={!auditData?.total || clearing}
+            >
+              <Trash2 className="size-3.5" />
+              清空
+            </Button>
           </div>
         </div>
 
@@ -262,6 +298,38 @@ export function AdminAudit() {
           </div>
         </div>
       </section>
+
+      {exportOpen ? (
+        <AuditExportDialog
+          open
+          onClose={() => setExportOpen(false)}
+          total={auditData?.total ?? 0}
+          filters={filterParams}
+        />
+      ) : null}
+
+      <Modal
+        open={clearOpen}
+        onClose={() => setClearOpen(false)}
+        title="清空审计日志"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setClearOpen(false)}>
+              取消
+            </Button>
+            <Button variant="danger" loading={clearing} onClick={() => void clearLogs()}>
+              确认清空
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm text-foreground">
+          确定清空当前筛选下的 {auditData?.total ?? 0} 条审计日志吗？
+        </p>
+        <p className="mt-2 text-xs text-danger">
+          清空后不可恢复；操作本身会保留一条清空审计记录。
+        </p>
+      </Modal>
 
       <Modal
         open={Boolean(detail)}
