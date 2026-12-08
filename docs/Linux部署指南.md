@@ -344,12 +344,15 @@ sudo systemctl start vaultcabin
 - `STORAGE_ROOT` 位于应用目录之外，升级不会影响文件数据。
 - 新版 `db-init` 只负责首次初始化，已存在的数据库不会重复建表。
 - Release 包不包含 pnpm、Prisma CLI 与 `prisma/schema.prisma`，不要直接执行 `pnpm db:push`。
+- `scripts/update-vaultcabin.sh` 只负责下载、替换应用与 `db-init` 包并重启，不执行数据库变更；更新完成后按 13.1 处理索引。
 - v1.1.0 仅新增分享查询索引，不影响功能，不执行也可以正常启动；如需同步索引，按 13.1 使用 `psql` 操作。
 - 如果新版本包含不兼容的表或字段变更，才需要清空目标数据库后重新执行 `db-init`；本项目不维护增量迁移脚本。
 
 ### 13.1 v1.1.0 分享索引同步（可选）
 
 v1.1.0 为 `share` 表新增两个索引，用于优化团队空间分享查询。它们不改变表结构，也不影响已有数据。
+
+> 使用 `scripts/update-vaultcabin.sh` 完成应用更新并通过健康检查后，再执行本节 SQL；该脚本不会自动创建索引。
 
 **1. 连接数据库**
 
