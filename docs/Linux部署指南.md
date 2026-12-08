@@ -637,7 +637,7 @@ ORDER BY table_name;
 docker compose -f deploy/docker-compose.yml exec postgres psql -U postgres -d vaultcabin
 ```
 
-### 13.4 团队空间独立配额同步（必须）
+### 13.4 v1.2.0 团队空间独立配额同步（必须）
 
 本次为 `space` 表新增 `quotaBytes`、`usedBytes`，并把团队空间文件及其历史版本从成员个人 `users.usedBytes` 迁移到空间用量。升级前请备份数据库与 `storage/`。
 
