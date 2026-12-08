@@ -163,16 +163,18 @@ export function NotificationCenter() {
                       </span>
                     </span>
                   </button>
-                  <Tooltip content="删除通知">
-                    <button
-                      type="button"
-                      aria-label={`删除通知 ${item.title}`}
-                      onClick={() => void removeItem(item)}
-                      className="absolute right-1.5 top-1.5 rounded-md p-1 text-muted opacity-0 transition-opacity hover:bg-surface-muted hover:text-danger focus:opacity-100 group-hover:opacity-100"
-                    >
-                      <X className="size-3.5" />
-                    </button>
-                  </Tooltip>
+                  <div className="absolute right-1.5 top-1.5">
+                    <Tooltip content="删除通知">
+                      <button
+                        type="button"
+                        aria-label={`删除通知 ${item.title}`}
+                        onClick={() => void removeItem(item)}
+                        className="rounded-md p-1 text-muted opacity-0 transition-opacity hover:bg-surface-muted hover:text-danger focus:opacity-100 group-hover:opacity-100"
+                      >
+                        <X className="size-3.5" />
+                      </button>
+                    </Tooltip>
+                  </div>
                 </div>
               ))
             )}
