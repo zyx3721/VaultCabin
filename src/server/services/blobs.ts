@@ -2,6 +2,7 @@ import { prisma } from "@/server/db/client";
 import { Errors } from "@/server/http/errors";
 import { deleteBlobFile } from "@/server/storage/local";
 import { createNotification } from "./notifications";
+import { reserveUserQuota } from "./quota";
 
 export function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
@@ -39,10 +40,7 @@ export async function attachBlobToNewFile(input: {
     const user = await tx.user.findUnique({ where: { id: input.ownerId } });
     if (!user) throw Errors.notFound("用户不存在");
     if (user.status !== "active") throw Errors.forbidden("账号已被禁用");
-    if (user.usedBytes + input.size > user.quotaBytes) {
-      const remaining = Math.max(0, user.quotaBytes - user.usedBytes);
-      throw Errors.quota(`存储空间不足：剩余 ${formatBytes(remaining)}，本次需要 ${formatBytes(input.size)}`);
-    }
+    await reserveUserQuota(tx, user.id, input.size);
 
     let blob = await tx.blob.findUnique({ where: { sha256: input.sha256 } });
     if (blob) {
@@ -76,11 +74,6 @@ export async function attachBlobToNewFile(input: {
       },
     });
 
-    await tx.user.update({
-      where: { id: user.id },
-      data: { usedBytes: { increment: input.size } },
-    });
-
     return {
       file,
       blob,
@@ -108,8 +101,7 @@ export async function attachBlobToNewFile(input: {
 }
 
 /** 释放一次 Blob 引用；引用归零时删除数据库记录并尽力清理物理文件。 */
-export async function releaseBlobReference(blobId: string): Promise<void> {
-  const storageKey = await prisma.$transaction(async (tx) => {
+export async function releaseBlobReference(blobId: string): Promise<void> {  const storageKey = await prisma.$transaction(async (tx) => {
     const blob = await tx.blob.findUnique({ where: { id: blobId } });
     if (!blob) return null;
     if (blob.refCount <= 1) {
@@ -131,11 +123,4 @@ export async function releaseBlobReference(blobId: string): Promise<void> {
       console.error(`[storage] 清理物理文件失败：${storageKey}`, error);
     }
   }
-}
-
-export async function decrementUserUsage(userId: string, bytes: number): Promise<void> {
-  await prisma.user.update({
-    where: { id: userId },
-    data: { usedBytes: { decrement: bytes } },
-  });
 }

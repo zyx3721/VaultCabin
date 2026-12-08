@@ -1,8 +1,8 @@
 import { prisma } from "@/server/db/client";
 import { audit } from "@/server/audit";
 import { Errors } from "@/server/http/errors";
-import { formatBytes } from "./blobs";
 import { getAccessibleFile, getUserDisplayName } from "./files";
+import { reserveUserQuota } from "./quota";
 
 export type VersionView = {
   id: string | null;
@@ -64,12 +64,7 @@ export async function attachNewVersion(input: {
     const user = await tx.user.findUnique({ where: { id: input.ownerId } });
     if (!user) throw Errors.notFound("用户不存在");
     if (user.status !== "active") throw Errors.forbidden("账号已被禁用");
-    if (user.usedBytes + input.size > user.quotaBytes) {
-      const remaining = Math.max(0, user.quotaBytes - user.usedBytes);
-      throw Errors.quota(
-        `存储空间不足：剩余 ${formatBytes(remaining)}，本次需要 ${formatBytes(input.size)}`,
-      );
-    }
+    await reserveUserQuota(tx, file.ownerId, input.size);
 
     let blob = await tx.blob.findUnique({ where: { sha256: input.sha256 } });
     if (blob) {
@@ -110,11 +105,6 @@ export async function attachNewVersion(input: {
       },
     });
 
-    await tx.user.update({
-      where: { id: user.id },
-      data: { usedBytes: { increment: input.size } },
-    });
-
     return { file: updated, blob };
   });
 }
@@ -148,6 +138,9 @@ export async function restoreFileVersion(
       where: { id: version.blobId },
       data: { refCount: { increment: 1 } },
     });
+
+    // 当前内容已转存为版本并继续占用配额，回滚内容按全量大小追加。
+    await reserveUserQuota(tx, accessible.ownerId, version.size);
 
     return tx.file.update({
       where: { id: accessible.id },

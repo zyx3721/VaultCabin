@@ -34,10 +34,11 @@ export async function initUpload(scope: AccessScope, input: InitUploadInput) {
   const folderId = input.folderId ?? null;
   if (folderId) await getFolderOrThrow(scope, folderId);
   const replaceFileId = input.replaceFileId ?? null;
-  if (replaceFileId) await getFileOrThrow(scope, replaceFileId);
+  const replaceFile = replaceFileId ? await getFileOrThrow(scope, replaceFileId) : null;
 
   const name = normalizeName(input.name);
-  await assertQuota(scope.userId, input.size);
+  // 新版本沿用文件所有者配额，与版本删除/回滚的记账口径保持一致。
+  await assertQuota(replaceFile?.ownerId ?? scope.userId, input.size);
 
   // 秒传：物理内容已存在，直接建立逻辑文件引用。
   const existingBlob = await prisma.blob.findUnique({ where: { sha256: input.sha256 } });

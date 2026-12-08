@@ -1,6 +1,7 @@
 import { prisma } from "@/server/db/client";
 import { audit } from "@/server/audit";
 import { Errors } from "@/server/http/errors";
+import { reserveUserQuota } from "./quota";
 import { getFolderOrThrow, scopeWhere, uniqueItemName } from "./files";
 import { assertScopeWrite, type AccessScope } from "./spaces";
 
@@ -171,17 +172,11 @@ async function copyFileRecord(
     const user = await tx.user.findUnique({ where: { id: scope.userId } });
     if (!user) throw Errors.notFound("用户不存在");
     if (user.status !== "active") throw Errors.forbidden("账号已被禁用");
-    if (user.usedBytes + file.size > user.quotaBytes) {
-      throw Errors.quota("存储空间不足，无法复制该文件");
-    }
+    await reserveUserQuota(tx, user.id, file.size);
 
     await tx.blob.update({
       where: { id: file.blobId },
       data: { refCount: { increment: 1 } },
-    });
-    await tx.user.update({
-      where: { id: user.id },
-      data: { usedBytes: { increment: file.size } },
     });
     await tx.file.create({
       data: {

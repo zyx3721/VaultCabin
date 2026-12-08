@@ -4,6 +4,7 @@ import { Errors } from "@/server/http/errors";
 import { SPACE_ROLE_LABEL } from "@/lib/spaces";
 import { releaseBlobReference } from "./blobs";
 import { createNotification } from "./notifications";
+import { releaseUserQuota } from "./quota";
 
 export type SpaceRole = "owner" | "admin" | "editor" | "viewer";
 
@@ -216,15 +217,7 @@ export async function deleteSpace(
 
   await prisma.$transaction(async (tx) => {
     for (const [ownerId, size] of usageByOwner) {
-      const owner = await tx.user.findUnique({
-        where: { id: ownerId },
-        select: { usedBytes: true },
-      });
-      if (!owner) continue;
-      await tx.user.update({
-        where: { id: ownerId },
-        data: { usedBytes: Math.max(0, owner.usedBytes - size) },
-      });
+      await releaseUserQuota(tx, ownerId, size);
     }
     await tx.uploadSession.deleteMany({ where: { spaceId } });
     await tx.space.delete({ where: { id: spaceId } });

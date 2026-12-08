@@ -2,6 +2,7 @@ import { prisma } from "@/server/db/client";
 import { audit } from "@/server/audit";
 import { Errors } from "@/server/http/errors";
 import { releaseBlobReference } from "./blobs";
+import { releaseUserQuota } from "./quota";
 import { uniqueItemName } from "./files";
 import {
   assertScopeWrite,
@@ -227,14 +228,8 @@ export async function purgeFile(userId: string, fileId: string) {
   const totalSize = file.size + versionSize;
 
   await prisma.$transaction(async (tx) => {
-    const owner = await tx.user.findUnique({ where: { id: file.ownerId } });
     await tx.file.delete({ where: { id: file.id } });
-    if (owner) {
-      await tx.user.update({
-        where: { id: file.ownerId },
-        data: { usedBytes: Math.max(0, owner.usedBytes - totalSize) },
-      });
-    }
+    await releaseUserQuota(tx, file.ownerId, totalSize);
   });
 
   await releaseBlobReference(file.blobId);
@@ -294,11 +289,7 @@ export async function purgeFolder(userId: string, folderId: string) {
 
   await prisma.$transaction(async (tx) => {
     for (const [ownerId, size] of usageByOwner) {
-      const owner = await tx.user.findUnique({ where: { id: ownerId } });
-      await tx.user.update({
-        where: { id: ownerId },
-        data: { usedBytes: Math.max(0, (owner?.usedBytes ?? 0) - size) },
-      });
+      await releaseUserQuota(tx, ownerId, size);
     }
     await tx.folder.delete({ where: { id: folder.id } });
   });
@@ -359,11 +350,7 @@ export async function emptyTrash(scope: AccessScope) {
 
   await prisma.$transaction(async (tx) => {
     for (const [ownerId, size] of usageByOwner) {
-      const owner = await tx.user.findUnique({ where: { id: ownerId } });
-      await tx.user.update({
-        where: { id: ownerId },
-        data: { usedBytes: Math.max(0, (owner?.usedBytes ?? 0) - size) },
-      });
+      await releaseUserQuota(tx, ownerId, size);
     }
     await tx.file.deleteMany({
       where: { ...scopeWhere(scope), deletedAt: { not: null } },

@@ -6,6 +6,7 @@ import { isEditableFile } from "@/lib/format";
 import { readBlobBuffer, writeBlobBuffer } from "@/server/storage/local";
 import { formatBytes } from "./blobs";
 import { getAccessibleFile, getUserDisplayName } from "./files";
+import { reserveUserQuota } from "./quota";
 
 export const MAX_EDITABLE_BYTES = 5 * 1024 * 1024;
 export const MAX_OFFICE_EDIT_BYTES = 200 * 1024 * 1024;
@@ -95,13 +96,8 @@ export async function saveFileBuffer(input: {
       if (!owner) throw Errors.notFound("文件所有者不存在");
       if (owner.status !== "active") throw Errors.forbidden("文件所有者账号已被禁用");
 
-      const delta = input.data.length - latest.size;
-      if (delta > 0 && owner.usedBytes + delta > owner.quotaBytes) {
-        const remaining = Math.max(0, owner.quotaBytes - owner.usedBytes);
-        throw Errors.quota(
-          `存储空间不足：剩余 ${formatBytes(remaining)}，本次修改需要额外 ${formatBytes(delta)}`,
-        );
-      }
+      // 旧内容会保留为版本继续占用配额，因此新内容必须按全量大小计入。
+      await reserveUserQuota(tx, owner.id, input.data.length);
 
       let blob = await tx.blob.findUnique({ where: { sha256 } });
       if (blob) {
@@ -139,16 +135,6 @@ export async function saveFileBuffer(input: {
           sha256,
           currentVersion: { increment: 1 },
           lastModifierName: modifierName,
-        },
-      });
-
-      await tx.user.update({
-        where: { id: owner.id },
-        data: {
-          usedBytes:
-            delta >= 0
-              ? { increment: delta }
-              : { set: Math.max(0, owner.usedBytes + delta) },
         },
       });
 
