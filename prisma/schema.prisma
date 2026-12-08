@@ -260,6 +260,8 @@ model Share {
   folder Folder? @relation(fields: [folderId], references: [id], onDelete: Cascade)
 
   @@index([ownerId])
+  @@index([fileId])
+  @@index([folderId])
 
   @@map("share")
 }
@@ -285,7 +287,7 @@ model Favorite {
 model Notification {
   id        String   @id @default(cuid())
   userId    String
-  type      String // share.download | space.invite | quota.warning | system
+  type      String // share.download | share.revoked | space.invite | quota.warning | system
   title     String
   body      String
   link      String?

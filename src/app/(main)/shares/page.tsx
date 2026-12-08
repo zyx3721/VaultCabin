@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { SharesView } from "@/components/share/shares-view";
 
-export const metadata: Metadata = { title: "我的分享" };
+export const metadata: Metadata = { title: "分享管理" };
 
 export default function SharesPage() {
   return <SharesView />;

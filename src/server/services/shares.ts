@@ -1,9 +1,10 @@
 import { randomBytes } from "node:crypto";
-import type { Share } from "@/generated/prisma";
+import { Prisma, type Share } from "@/generated/prisma";
 import { prisma } from "@/server/db/client";
 import { audit } from "@/server/audit";
 import { getAccessibleFile, getAccessibleFolder } from "./files";
 import { createNotification } from "./notifications";
+import { assertScopeManage, getSpaceOrThrow, resolveScope } from "./spaces";
 import { generateShareCode, hashPassword, verifyPassword } from "@/server/auth/password";
 import { decryptSecret, encryptSecret } from "@/server/auth/secrets";
 import { verifyShareAccess } from "@/server/auth/session";
@@ -16,6 +17,64 @@ export type CreateShareInput = {
   expiresInDays?: number | null;
   maxDownloads?: number | null;
 };
+
+const shareInclude = {
+  file: {
+    select: {
+      name: true,
+      deletedAt: true,
+      size: true,
+      spaceId: true,
+      space: { select: { name: true } },
+    },
+  },
+  folder: {
+    select: {
+      name: true,
+      deletedAt: true,
+      spaceId: true,
+      space: { select: { name: true } },
+    },
+  },
+  owner: { select: { name: true, email: true } },
+} satisfies Prisma.ShareInclude;
+
+type ShareWithRelations = Prisma.ShareGetPayload<{ include: typeof shareInclude }>;
+
+function mapShare(share: ShareWithRelations, viewerId: string) {
+  const targetDeleted = share.file ? Boolean(share.file.deletedAt) : Boolean(share.folder?.deletedAt);
+  const expired = Boolean(share.expiresAt && share.expiresAt < new Date());
+  const exhausted = Boolean(share.maxDownloads && share.downloadCount >= share.maxDownloads);
+  let accessCode: string | null = null;
+  if (share.accessCode) {
+    try {
+      accessCode = decryptSecret(share.accessCode);
+    } catch (error) {
+      console.error("[shares] 无法解密分享提取码", error);
+    }
+  }
+
+  return {
+    id: share.id,
+    token: share.token,
+    kind: share.fileId ? ("file" as const) : ("folder" as const),
+    name: share.file?.name ?? share.folder?.name ?? "已删除",
+    size: share.file?.size ?? null,
+    spaceId: share.file?.spaceId ?? share.folder?.spaceId ?? null,
+    spaceName: share.file?.space?.name ?? share.folder?.space?.name ?? null,
+    ownerId: share.ownerId,
+    ownerName: share.owner.name,
+    ownerEmail: share.owner.email,
+    isOwner: share.ownerId === viewerId,
+    hasPassword: Boolean(share.passwordHash),
+    accessCode,
+    expiresAt: share.expiresAt,
+    maxDownloads: share.maxDownloads,
+    downloadCount: share.downloadCount,
+    createdAt: share.createdAt,
+    status: targetDeleted ? "invalid" : expired ? "expired" : exhausted ? "exhausted" : "active",
+  };
+}
 
 function shareToken(): string {
   return randomBytes(8).toString("base64url");
@@ -89,58 +148,80 @@ export async function listShares(userId: string) {
   const shares = await prisma.share.findMany({
     where: { ownerId: userId },
     orderBy: { createdAt: "desc" },
-    include: {
-      file: {
-        select: { name: true, deletedAt: true, size: true, space: { select: { name: true } } },
-      },
-      folder: {
-        select: { name: true, deletedAt: true, space: { select: { name: true } } },
-      },
-    },
+    include: shareInclude,
     take: 200,
   });
 
-  const now = new Date();
-  return shares.map((share) => {
-    const targetDeleted = share.file ? Boolean(share.file.deletedAt) : Boolean(share.folder?.deletedAt);
-    const expired = Boolean(share.expiresAt && share.expiresAt < now);
-    const exhausted = Boolean(share.maxDownloads && share.downloadCount >= share.maxDownloads);
-    let accessCode: string | null = null;
-    if (share.accessCode) {
-      try {
-        accessCode = decryptSecret(share.accessCode);
-      } catch (error) {
-        console.error("[shares] 无法解密分享提取码", error);
-      }
-    }
-    return {
-      id: share.id,
-      token: share.token,
-      kind: share.fileId ? ("file" as const) : ("folder" as const),
-      name: share.file?.name ?? share.folder?.name ?? "已删除",
-      size: share.file?.size ?? null,
-      spaceName: share.file?.space?.name ?? share.folder?.space?.name ?? null,
-      hasPassword: Boolean(share.passwordHash),
-      accessCode,
-      expiresAt: share.expiresAt,
-      maxDownloads: share.maxDownloads,
-      downloadCount: share.downloadCount,
-      createdAt: share.createdAt,
-      status: targetDeleted ? "invalid" : expired ? "expired" : exhausted ? "exhausted" : "active",
-    };
+  return shares.map((share) => mapShare(share, userId));
+}
+
+/** 空间拥有者/管理员查看该空间内全部成员的分享。 */
+export async function listSpaceShares(userId: string, spaceId: string) {
+  const scope = await resolveScope(userId, spaceId);
+  assertScopeManage(scope);
+  const space = await getSpaceOrThrow(spaceId);
+
+  const shares = await prisma.share.findMany({
+    where: {
+      OR: [{ file: { is: { spaceId } } }, { folder: { is: { spaceId } } }],
+    },
+    orderBy: { createdAt: "desc" },
+    include: shareInclude,
+    take: 200,
   });
+
+  return {
+    space: { id: space.id, name: space.name },
+    shares: shares.map((share) => mapShare(share, userId)),
+  };
 }
 
 export async function deleteShare(userId: string, shareId: string): Promise<void> {
-  const share = await prisma.share.findFirst({ where: { id: shareId, ownerId: userId } });
+  const share = await prisma.share.findUnique({
+    where: { id: shareId },
+    select: {
+      id: true,
+      ownerId: true,
+      file: { select: { name: true, spaceId: true, space: { select: { name: true } } } },
+      folder: { select: { name: true, spaceId: true, space: { select: { name: true } } } },
+    },
+  });
   if (!share) throw Errors.notFound("分享不存在");
+
+  const spaceId = share.file?.spaceId ?? share.folder?.spaceId ?? null;
+  let managerOverride = false;
+  if (share.ownerId !== userId) {
+    if (!spaceId) throw Errors.forbidden("只能取消自己创建的分享");
+    const scope = await resolveScope(userId, spaceId);
+    assertScopeManage(scope);
+    managerOverride = true;
+  }
+
   await prisma.share.delete({ where: { id: share.id } });
+
   await audit({
     userId,
     action: "share.delete",
     resourceType: "share",
     resourceId: share.id,
+    metadata: {
+      ownerId: share.ownerId,
+      spaceId,
+      managerOverride,
+    },
   });
+
+  if (managerOverride) {
+    const spaceName = share.file?.space?.name ?? share.folder?.space?.name ?? "团队空间";
+    const targetName = share.file?.name ?? share.folder?.name ?? "分享内容";
+    await createNotification({
+      userId: share.ownerId,
+      type: "share.revoked",
+      title: "分享已被取消",
+      body: `你在「${spaceName}」创建的分享「${targetName}」已被空间管理员取消。`,
+      link: "/shares",
+    });
+  }
 }
 
 /** 校验分享可用性并返回记录（目标已删除视为失效）。 */

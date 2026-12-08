@@ -77,11 +77,11 @@ VaultCabin 面向内网私有部署，目标不是做一个公开网盘，而是
 
 <table>
   <tr>
-    <td width="50%"><img src=".github/images/my-shares.png" alt="我的分享" /></td>
+    <td width="50%"><img src=".github/images/my-shares.png" alt="分享管理" /></td>
     <td width="50%"><img src=".github/images/public-share.png" alt="公开分享页" /></td>
   </tr>
   <tr>
-    <td align="center"><sub>我的分享：提取码、有效期与下载次数管理</sub></td>
+    <td align="center"><sub>分享管理：个人分享与团队空间分享、提取码、有效期和下载次数</sub></td>
     <td align="center"><sub>公开分享页：浏览文件夹、预览并下载文件</sub></td>
   </tr>
 </table>
@@ -115,7 +115,7 @@ VaultCabin 面向内网私有部署，目标不是做一个公开网盘，而是
 - **大文件传输** — 5 MB 分片、并发上传、断点续传、SHA-256 秒传和内容寻址去重；相同内容不会重复占用磁盘。
 - **版本历史** — 上传新版本、在线编辑保存和 OnlyOffice 回写都会保留历史版本，可按版本回滚。
 - **团队空间** — 空间创建/重命名、成员邀请、拥有者/管理员/可编辑/只读四级角色；空间文件、分享和回收站相互隔离；邀请成员后，被邀请人会在通知中心收到站内提醒。
-- **分享** — 文件/文件夹分享、4-16 位提取码、有效期、下载次数限制、取消分享；记录分享访问和实际下载。
+- **分享** — 文件/文件夹分享、4-16 位提取码、有效期、下载次数限制、取消分享；分享管理区分「我的分享」与「团队空间」，空间拥有者/管理员可查看并取消空间内成员创建的分享；记录分享访问和实际下载。
 - **预览** — 图片、视频、音频、PDF、Markdown、代码与 Office 文件；Markdown 支持 H1-H6、emoji 短码、公式、代码高亮和源码切换；PDF/图片支持界面内最大化。
 - **在线编辑** — 文本、Markdown、代码、JSON、CSV 等文本文件可直接编辑并保存为新版本；Markdown 提供左右分栏、同步滚动和格式工具栏。
 - **Office** — 浏览器端可预览 DOCX/XLS/XLSX/PPTX；部署 OnlyOffice 后支持 DOC/DOCX/XLS/XLSX/PPT/PPTX 高保真预览和在线编辑。
@@ -445,8 +445,8 @@ OnlyOffice 需要 Docker 和额外内存；未启用时自动回退浏览器端�
 - `/api/auth/*`：登录、会话、邮箱、密码、企业微信、统一认证中心
 - `/api/files/*`、`/api/folders/*`：文件、文件夹、版本、预览、下载、内容编辑
 - `/api/uploads/*`：分片上传初始化、分片、完成与取消
-- `/api/share/*`、`/api/shares/*`：公开分享与分享管理
-- `/api/spaces/*`：团队空间与成员（`GET /api/spaces/:id/members/candidates?query=` 为邀请成员提供已注册用户联想；`DELETE /api/spaces/:id` 仅空间拥有者可删除，空间内文件不进入回收站）
+- `/api/share/*`、`/api/shares/*`：公开分享与分享管理（`DELETE /api/shares/:id` 允许创建者或所属空间拥有者/管理员取消）
+- `/api/spaces/*`：团队空间与成员（`GET /api/spaces/:id/members/candidates?query=` 为邀请成员提供已注册用户联想；`GET /api/spaces/:id/shares` 供空间拥有者/管理员查看空间内全部分享；`DELETE /api/spaces/:id` 仅空间拥有者可删除，空间内文件不进入回收站）
 - `/api/notifications/*`：站内通知（分享被下载、团队空间邀请等）
 - `/api/trash/*`：回收站
 - `/api/admin/*`：用户、审计、认证配置、概览

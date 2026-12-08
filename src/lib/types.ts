@@ -77,7 +77,12 @@ export type ShareView = {
   kind: "file" | "folder";
   name: string;
   size: number | null;
-  spaceName?: string | null;
+  spaceId: string | null;
+  spaceName: string | null;
+  ownerId: string;
+  ownerName: string;
+  ownerEmail: string;
+  isOwner: boolean;
   hasPassword: boolean;
   accessCode: string | null;
   expiresAt: string | null;

@@ -45,7 +45,7 @@ const NAV_ITEMS = [
   { href: "/favorites", label: "收藏", icon: Star },
   { href: "/recent", label: "最近访问", icon: Clock },
   { href: "/spaces", label: "团队空间", icon: Users },
-  { href: "/shares", label: "我的分享", icon: Share2 },
+  { href: "/shares", label: "分享管理", icon: Share2 },
   { href: "/trash", label: "回收站", icon: Trash2 },
   { href: "/settings", label: "设置", icon: Settings },
 ];
@@ -63,7 +63,7 @@ const PAGE_TITLES: Record<string, string> = {
   "/favorites": "收藏",
   "/recent": "最近访问",
   "/spaces": "团队空间",
-  "/shares": "我的分享",
+  "/shares": "分享管理",
   "/trash": "回收站",
   "/settings": "设置",
   "/admin": "管理概览",

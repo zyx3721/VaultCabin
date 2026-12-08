@@ -1,16 +1,19 @@
 "use client";
 
-import { Copy, Link2, Share2, Trash2 } from "lucide-react";
+import { Copy, Link2, Share2, Trash2, Users } from "lucide-react";
 import { useEffect, useState } from "react";
 import useSWR from "swr";
 import { Badge, Button, EmptyState, Modal, Skeleton } from "@/components/ui";
+import { SelectMenu } from "@/components/ui/select-menu";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useToast } from "@/components/ui/toast";
 import { FileIcon } from "@/components/files/file-icon";
 import { api } from "@/lib/api";
 import { copyText } from "@/lib/clipboard";
+import { cn } from "@/lib/cn";
 import { formatDate } from "@/lib/format";
-import type { ShareView } from "@/lib/types";
+import { isSpaceManageRole } from "@/lib/spaces";
+import type { ShareView, SpaceView } from "@/lib/types";
 
 const STATUS_META: Record<
   ShareView["status"],
@@ -22,19 +25,64 @@ const STATUS_META: Record<
   invalid: { label: "已失效", tone: "danger" },
 };
 
+type ShareTab = "mine" | "space";
+
+type SpaceSharesResponse = {
+  space: { id: string; name: string };
+  shares: ShareView[];
+};
+
 export function SharesView() {
   const toast = useToast();
-  const { data, isLoading, mutate } = useSWR<{ shares: ShareView[] }>("/api/shares", api.get);
+  const [tab, setTab] = useState<ShareTab>("mine");
+  const [spaceSelection, setSpaceSelection] = useState("");
   const [confirmDelete, setConfirmDelete] = useState<ShareView | null>(null);
   const [busy, setBusy] = useState(false);
 
+  const {
+    data: mineData,
+    isLoading: mineLoading,
+    mutate: mutateMine,
+  } = useSWR<{ shares: ShareView[] }>("/api/shares", api.get);
+
+  const { data: spacesData, isLoading: spacesLoading } = useSWR<{ spaces: SpaceView[] }>(
+    "/api/spaces",
+    api.get,
+  );
+  const managedSpaces = (spacesData?.spaces ?? []).filter((space) =>
+    isSpaceManageRole(space.role),
+  );
+  const showSpaceTab = managedSpaces.length > 0;
+  const activeTab: ShareTab = showSpaceTab ? tab : "mine";
+
+  const activeSpaceId = managedSpaces.some((space) => space.id === spaceSelection)
+    ? spaceSelection
+    : (managedSpaces[0]?.id ?? "");
+  const activeSpace = managedSpaces.find((space) => space.id === activeSpaceId) ?? null;
+
+  const {
+    data: spaceData,
+    error: spaceError,
+    isLoading: spaceLoading,
+    mutate: mutateSpace,
+  } = useSWR<SpaceSharesResponse>(
+    activeTab === "space" && activeSpaceId
+      ? `/api/spaces/${activeSpaceId}/shares`
+      : null,
+    api.get,
+  );
+
   useEffect(() => {
-    const handler = () => void mutate();
+    const handler = () => {
+      void mutateMine();
+      void mutateSpace();
+    };
     window.addEventListener("vaultcabin:shares-changed", handler);
     return () => window.removeEventListener("vaultcabin:shares-changed", handler);
-  }, [mutate]);
+  }, [mutateMine, mutateSpace]);
 
-  const shares = data?.shares ?? [];
+  const shares = activeTab === "mine" ? (mineData?.shares ?? []) : (spaceData?.shares ?? []);
+  const isLoading = activeTab === "mine" ? mineLoading : spaceLoading;
 
   const copyLink = async (share: ShareView) => {
     try {
@@ -48,13 +96,19 @@ export function SharesView() {
   };
 
   const remove = async () => {
-    if (!confirmDelete) return;
+    const share = confirmDelete;
+    if (!share) return;
     setBusy(true);
     try {
-      await api.delete(`/api/shares/${confirmDelete.id}`);
-      toast.success("分享已取消");
+      await api.delete(`/api/shares/${share.id}`);
+      toast.success(
+        activeTab === "space" && !share.isOwner
+          ? "分享已取消，创建者已收到通知"
+          : "分享已取消",
+      );
       setConfirmDelete(null);
-      void mutate();
+      void mutateMine();
+      void mutateSpace();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "取消失败");
     } finally {
@@ -65,13 +119,69 @@ export function SharesView() {
   return (
     <div className="mx-auto max-w-6xl space-y-4 p-4 lg:p-6">
       <div>
-        <h2 className="text-lg font-semibold text-foreground">我的分享</h2>
+        <h2 className="text-lg font-semibold text-foreground">分享管理</h2>
         <p className="mt-0.5 text-sm text-muted">
-          管理已创建的分享链接。复制时会一并复制提取码，取消分享后链接立即失效。
+          管理个人分享和团队空间分享。团队空间视图仅空间拥有者和管理员可见。
         </p>
       </div>
 
-      {isLoading ? (
+      <div className="flex items-center gap-1 border-b border-border">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "mine"}
+          onClick={() => setTab("mine")}
+          className={cn(
+            "-mb-px border-b-2 px-3 py-2 text-sm font-medium transition-colors",
+            activeTab === "mine"
+              ? "border-primary text-primary"
+              : "border-transparent text-muted hover:text-foreground",
+          )}
+        >
+          我的分享
+        </button>
+        {showSpaceTab ? (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "space"}
+            onClick={() => setTab("space")}
+            className={cn(
+              "-mb-px border-b-2 px-3 py-2 text-sm font-medium transition-colors",
+              activeTab === "space"
+                ? "border-primary text-primary"
+                : "border-transparent text-muted hover:text-foreground",
+            )}
+          >
+            团队空间
+          </button>
+        ) : null}
+      </div>
+
+      {activeTab === "space" ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <SelectMenu
+            ariaLabel="选择团队空间"
+            value={activeSpaceId}
+            options={managedSpaces.map((space) => ({
+              value: space.id,
+              label: space.name,
+            }))}
+            onChange={setSpaceSelection}
+            className="h-9 w-52"
+            disabled={spacesLoading}
+          />
+          <span className="text-xs text-muted">
+            {activeSpace ? `「${activeSpace.name}」` : ""}当前显示 {shares.length} 个分享
+          </span>
+        </div>
+      ) : null}
+
+      {activeTab === "space" && spaceError ? (
+        <div className="rounded-xl border border-danger/30 bg-danger-soft px-4 py-3 text-sm text-danger">
+          {spaceError instanceof Error ? spaceError.message : "加载团队空间分享失败"}
+        </div>
+      ) : isLoading ? (
         <div className="space-y-2">
           {Array.from({ length: 4 }).map((_, index) => (
             <Skeleton key={index} className="h-14 w-full" />
@@ -80,19 +190,27 @@ export function SharesView() {
       ) : shares.length === 0 ? (
         <div className="rounded-xl border border-border bg-surface">
           <EmptyState
-            icon={<Share2 className="size-6" />}
-            title="还没有创建分享"
-            description="在文件列表中选择文件或文件夹，点击「分享」即可生成链接"
+            icon={activeTab === "mine" ? <Share2 className="size-6" /> : <Users className="size-6" />}
+            title={activeTab === "mine" ? "还没有创建分享" : "该空间暂无分享"}
+            description={
+              activeTab === "mine"
+                ? "在文件列表中选择文件或文件夹，点击「分享」即可生成链接"
+                : "空间内成员创建分享后会显示在这里，便于统一查看和治理"
+            }
           />
         </div>
       ) : (
         <div className="overflow-hidden rounded-xl border border-border bg-surface">
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[640px] text-sm">
+            <table className="w-full min-w-[720px] text-sm">
               <thead className="border-b border-border bg-surface-muted/60 text-xs text-muted">
                 <tr>
                   <th className="px-4 py-2.5 text-left font-medium">分享内容</th>
-                  <th className="w-32 px-4 py-2.5 text-center font-medium">所属空间</th>
+                  {activeTab === "mine" ? (
+                    <th className="w-32 px-4 py-2.5 text-center font-medium">所属空间</th>
+                  ) : (
+                    <th className="w-44 px-4 py-2.5 text-center font-medium">分享人</th>
+                  )}
                   <th className="w-24 px-4 py-2.5 text-center font-medium">状态</th>
                   <th className="w-28 px-4 py-2.5 text-center font-medium">提取码</th>
                   <th className="w-36 px-4 py-2.5 text-center font-medium">过期时间</th>
@@ -122,13 +240,24 @@ export function SharesView() {
                           </div>
                         </div>
                       </td>
-                      <td className="px-4 py-3 text-center text-xs">
-                        {share.spaceName ? (
-                          <Badge tone="primary">{share.spaceName}</Badge>
-                        ) : (
-                          <span className="text-muted">个人空间</span>
-                        )}
-                      </td>
+                      {activeTab === "mine" ? (
+                        <td className="px-4 py-3 text-center text-xs">
+                          {share.spaceName ? (
+                            <Badge tone="primary">{share.spaceName}</Badge>
+                          ) : (
+                            <span className="text-muted">个人空间</span>
+                          )}
+                        </td>
+                      ) : (
+                        <td className="px-4 py-3 text-center">
+                          <Tooltip content={share.ownerEmail}>
+                            <span className="block max-w-[10rem] truncate text-sm text-foreground">
+                              {share.ownerName || "未知用户"}
+                            </span>
+                          </Tooltip>
+                          <p className="truncate text-xs text-muted">{share.ownerEmail}</p>
+                        </td>
+                      )}
                       <td className="px-4 py-3 text-center">
                         <Badge tone={meta.tone}>{meta.label}</Badge>
                       </td>
@@ -183,7 +312,7 @@ export function SharesView() {
         <Link2 className="mt-0.5 size-4 shrink-0" />
         <p>
           分享链接格式为 <code className="rounded bg-surface-muted px-1">/s/&lt;token&gt;</code>
-          ，访客输入提取码后即可查看和下载。若原文件已删除或分享已过期，链接会自动失效。
+          ，访客输入提取码后即可查看和下载。若原文件已删除或分享已过期，链接会自动失效。团队空间分享仅空间拥有者和管理员可在此统一治理。
         </p>
       </div>
 
@@ -205,7 +334,11 @@ export function SharesView() {
         <p className="text-sm text-foreground">
           确定要取消「{confirmDelete?.name}」的分享吗？
         </p>
-        <p className="mt-2 text-xs text-muted">取消后该链接立即失效，已发出的链接将无法访问。</p>
+        <p className="mt-2 text-xs text-muted">
+          {confirmDelete && !confirmDelete.isOwner
+            ? `该分享由 ${confirmDelete.ownerName} 创建，取消后会通知创建者，链接立即失效。`
+            : "取消后该链接立即失效，已发出的链接将无法访问。"}
+        </p>
       </Modal>
     </div>
   );
