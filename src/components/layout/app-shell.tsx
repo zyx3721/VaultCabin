@@ -113,12 +113,14 @@ function ShellLayout({ user, children }: { user: SessionUser; children: React.Re
   const usedPercent = stats ? quotaPercent(stats.usedBytes, stats.quotaBytes) : 0;
 
   useEffect(() => {
-    const handler = () => void mutateStats();
+    const refreshStats = () => void mutateStats();
     const favoriteHandler = () => void mutateFavorites();
-    window.addEventListener("vaultcabin:uploaded", handler);
+    window.addEventListener("vaultcabin:uploaded", refreshStats);
+    window.addEventListener("vaultcabin:storage-changed", refreshStats);
     window.addEventListener("vaultcabin:favorites-changed", favoriteHandler);
     return () => {
-      window.removeEventListener("vaultcabin:uploaded", handler);
+      window.removeEventListener("vaultcabin:uploaded", refreshStats);
+      window.removeEventListener("vaultcabin:storage-changed", refreshStats);
       window.removeEventListener("vaultcabin:favorites-changed", favoriteHandler);
     };
   }, [mutateFavorites, mutateStats]);

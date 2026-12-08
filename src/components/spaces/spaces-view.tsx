@@ -78,6 +78,7 @@ export function SpacesView() {
       setDeleteTarget(null);
       setDeleteConfirmName("");
       await mutate();
+      window.dispatchEvent(new Event("vaultcabin:storage-changed"));
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "删除失败");
     } finally {

@@ -51,6 +51,7 @@ export function AdminSpaces() {
       toast.success(`空间「${deleteTarget.name}」已删除`);
       setDeleteTarget(null);
       await mutate();
+      window.dispatchEvent(new Event("vaultcabin:storage-changed"));
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "删除失败");
     } finally {

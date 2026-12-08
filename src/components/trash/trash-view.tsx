@@ -57,6 +57,7 @@ export function TrashView() {
       toast.success("已永久删除");
       setConfirmPurge(null);
       void mutate();
+      window.dispatchEvent(new Event("vaultcabin:storage-changed"));
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "删除失败");
     } finally {
@@ -71,6 +72,7 @@ export function TrashView() {
       toast.success("回收站已清空");
       setConfirmEmpty(false);
       void mutate();
+      window.dispatchEvent(new Event("vaultcabin:storage-changed"));
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "清空失败");
     } finally {
