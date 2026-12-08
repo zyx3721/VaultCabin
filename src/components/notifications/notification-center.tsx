@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell, CheckCheck, Trash2 } from "lucide-react";
+import { Bell, CheckCheck, Trash2, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import useSWR from "swr";
@@ -16,7 +16,7 @@ export function NotificationCenter() {
   const router = useRouter();
   const toast = useToast();
   const { data, mutate } = useSWR<{ items: NotificationItem[]; unread: number }>(
-    "/api/notifications",
+    "/api/notifications?limit=50",
     api.get,
     { refreshInterval: 30000 },
   );
@@ -68,6 +68,16 @@ export function NotificationCenter() {
     setOpen(false);
     if (item.link) router.push(item.link);
     else void mutate();
+  };
+
+  const removeItem = async (item: NotificationItem) => {
+    try {
+      await api.delete(`/api/notifications/${item.id}`);
+      await mutate();
+      toast.success("通知已删除");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "删除通知失败");
+    }
   };
 
   return (
@@ -123,33 +133,47 @@ export function NotificationCenter() {
               <p className="px-4 py-8 text-center text-sm text-muted">暂无通知</p>
             ) : (
               items.map((item) => (
-                <button
+                <div
                   key={item.id}
-                  type="button"
-                  onClick={() => void openItem(item)}
                   className={cn(
-                    "flex w-full items-start gap-2 border-b border-border px-3 py-2.5 text-left transition-colors last:border-0 hover:bg-surface-muted/60",
+                    "group relative border-b border-border last:border-0",
                     item.read ? "" : "bg-primary-soft/40",
                   )}
                 >
-                  <span
-                    className={cn(
-                      "mt-1.5 size-2 shrink-0 rounded-full",
-                      item.read ? "bg-transparent" : "bg-primary",
-                    )}
-                  />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-medium text-foreground">
-                      {item.title}
+                  <button
+                    type="button"
+                    onClick={() => void openItem(item)}
+                    className="flex w-full items-start gap-2 py-2.5 pl-3 pr-9 text-left transition-colors hover:bg-surface-muted/60"
+                  >
+                    <span
+                      className={cn(
+                        "mt-1.5 size-2 shrink-0 rounded-full",
+                        item.read ? "bg-transparent" : "bg-primary",
+                      )}
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-medium text-foreground">
+                        {item.title}
+                      </span>
+                      <span className="mt-0.5 block text-xs leading-relaxed text-muted">
+                        {item.body}
+                      </span>
+                      <span className="mt-1 block text-[11px] text-muted">
+                        {formatDate(item.createdAt)}
+                      </span>
                     </span>
-                    <span className="mt-0.5 block text-xs leading-relaxed text-muted">
-                      {item.body}
-                    </span>
-                    <span className="mt-1 block text-[11px] text-muted">
-                      {formatDate(item.createdAt)}
-                    </span>
-                  </span>
-                </button>
+                  </button>
+                  <Tooltip content="删除通知">
+                    <button
+                      type="button"
+                      aria-label={`删除通知 ${item.title}`}
+                      onClick={() => void removeItem(item)}
+                      className="absolute right-1.5 top-1.5 rounded-md p-1 text-muted opacity-0 transition-opacity hover:bg-surface-muted hover:text-danger focus:opacity-100 group-hover:opacity-100"
+                    >
+                      <X className="size-3.5" />
+                    </button>
+                  </Tooltip>
+                </div>
               ))
             )}
           </div>

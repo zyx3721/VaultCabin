@@ -448,7 +448,7 @@ Except for public sharing and login endpoints, APIs require a session cookie. Ma
 - `/api/uploads/*` — chunked upload init, chunks, complete and cancel
 - `/api/share/*`, `/api/shares/*` — public sharing and share management (`PATCH /api/shares/:id` renews, changes the download limit, resets the count or regenerates the access code; `DELETE /api/shares/:id` is allowed for the creator or the owning space's owner/admin)
 - `/api/spaces/*` — team spaces and members (`GET /api/spaces` returns both the accessible spaces and the current default space; `PATCH /api/spaces/default` sets or clears the default space, with `null` meaning personal space; `GET /api/spaces/:id/members/candidates?query=` suggests registered users while inviting members; `GET /api/spaces/:id/shares` lets space owners/admins review all shares in the space; `DELETE /api/spaces/:id` is owner-only and permanently removes the space content)
-- `/api/notifications/*` — in-app notifications (share downloads, team space invitations, etc.)
+- `/api/notifications/*` — in-app notifications (share downloads, team space invitations, etc.; supports per-item read/delete, mark-all-read and clear)
 - `/api/trash/*` — trash (list, restore, purge, empty, batch operations)
 - `/api/admin/*` — users, audit, authentication settings, overview
 - `/api/onlyoffice/*` — OnlyOffice config, source file fetch and save callback

@@ -3,7 +3,7 @@ import { Prisma, type Share } from "@/generated/prisma";
 import { prisma } from "@/server/db/client";
 import { audit } from "@/server/audit";
 import { getAccessibleFile, getAccessibleFolder, scopeWhere } from "./files";
-import { createNotification } from "./notifications";
+import { createNotification, createShareDownloadNotification } from "./notifications";
 import { assertScopeManage, getSpaceOrThrow, resolveScope, type AccessScope } from "./spaces";
 import { generateShareCode, hashPassword, verifyPassword } from "@/server/auth/password";
 import { decryptSecret, encryptSecret } from "@/server/auth/secrets";
@@ -508,11 +508,5 @@ export async function recordShareDownload(share: Share, fileId: string, fileName
   });
 
   const folderArchive = fileName.endsWith(".zip");
-  await createNotification({
-    userId: share.ownerId,
-    type: "share.download",
-    title: folderArchive ? "分享文件夹被下载" : "分享文件被下载",
-    body: `「${fileName}」通过分享链接被下载。`,
-    link: "/shares",
-  });
+  await createShareDownloadNotification(share.ownerId, fileName, folderArchive);
 }
