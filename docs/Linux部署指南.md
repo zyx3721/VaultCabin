@@ -375,6 +375,7 @@ sudo systemctl start vaultcabin
 - `scripts/update-vaultcabin.sh` 只负责下载、替换应用与 `db-init` 包并重启，不执行数据库变更；更新完成后按 13.1、13.2 处理数据库变更。
 - v1.1.0 仅新增分享查询索引，不影响功能，不执行也可以正常启动；如需同步索引，按 13.1 使用 `psql` 操作。
 - v1.1.1 为 `users` 表新增 `defaultSpaceId` 字段，已有数据库必须按 13.2 执行一次字段 SQL；不执行时设置默认空间会失败，其余功能不受影响。
+- Docker 镜像与 Docker Compose 部署同样适用上述规则：镜像只运行应用本身，`db-init` 仅在 `users` 表不存在时建表，已有数据库升级必须按 13.1、13.2 手动执行 SQL。
 - 如果新版本包含不兼容的表或字段变更，才需要清空目标数据库后重新执行 `db-init`；本项目不维护增量迁移脚本。
 
 ### 13.1 v1.1.0 分享索引同步（可选）
@@ -430,10 +431,10 @@ WHERE schemaname = 'public'
 - 使用 Docker Compose 内置 PostgreSQL 时，可进入数据库容器执行相同 SQL：
 
 ```bash
-docker compose -f deploy/docker-compose.yml exec db psql -U vaultcabin -d vaultcabin
+docker compose -f deploy/docker-compose.yml exec postgres psql -U postgres -d vaultcabin
 ```
 
-数据库用户名和库名按实际 `.env` 调整。
+compose 服务名为 `postgres`（容器名 `vaultcabin-postgres`），不是 `db`；数据库用户名和库名按实际 `.env` 的 `DB_USER`、`DB_NAME` 调整。
 
 ### 13.2 v1.1.1 默认空间字段同步（必须）
 
@@ -489,7 +490,13 @@ SELECT conname FROM pg_constraint WHERE conname = 'users_defaultSpaceId_fkey';
 - 字段允许为空，不需要回填数据；`NULL` 表示个人空间。
 - 外键使用 `ON DELETE SET NULL`，团队空间被删除后用户默认空间会自动回到个人空间。
 - 语句可重复执行；已有字段、索引或约束时不会重复创建。
-- 使用 Docker Compose 内置 PostgreSQL 时，可进入数据库容器执行相同 SQL。
+- 使用 Docker Compose 内置 PostgreSQL 时，进入数据库容器执行同一段 SQL：
+
+```bash
+docker compose -f deploy/docker-compose.yml exec postgres psql -U postgres -d vaultcabin
+```
+
+- 在应用容器内执行 `node /app/db-init.mjs` 无效：`db-init` 检测到 `users` 表已存在会直接跳过建表，不会补字段。
 
 ## 14. Docker 部署（可选）
 
