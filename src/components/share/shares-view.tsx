@@ -31,6 +31,16 @@ type ShareTab = "mine" | "space";
 type SpaceSharesResponse = {
   space: { id: string; name: string };
   shares: ShareView[];
+  total: number;
+  page: number;
+  pageSize: number;
+};
+
+type SharesResponse = {
+  shares: ShareView[];
+  total: number;
+  page: number;
+  pageSize: number;
 };
 
 export function SharesView() {
@@ -46,13 +56,19 @@ export function SharesView() {
   const [regenerate, setRegenerate] = useState(false);
   const [manageBusy, setManageBusy] = useState(false);
   const [newCode, setNewCode] = useState<string | null>(null);
+  const [minePage, setMinePage] = useState(1);
+  const [spacePage, setSpacePage] = useState(1);
+  const pageSize = 20;
 
   const {
     data: mineData,
     isLoading: mineLoading,
     error: mineError,
     mutate: mutateMine,
-  } = useSWR<{ shares: ShareView[] }>("/api/shares", api.get);
+  } = useSWR<SharesResponse>(
+    `/api/shares?page=${minePage}&pageSize=${pageSize}`,
+    api.get,
+  );
 
   const { data: spacesData, isLoading: spacesLoading } = useSWR<{ spaces: SpaceView[] }>(
     "/api/spaces",
@@ -76,7 +92,7 @@ export function SharesView() {
     mutate: mutateSpace,
   } = useSWR<SpaceSharesResponse>(
     activeTab === "space" && activeSpaceId
-      ? `/api/spaces/${activeSpaceId}/shares`
+      ? `/api/spaces/${activeSpaceId}/shares?page=${spacePage}&pageSize=${pageSize}`
       : null,
     api.get,
   );
@@ -92,6 +108,9 @@ export function SharesView() {
 
   const shares = activeTab === "mine" ? (mineData?.shares ?? []) : (spaceData?.shares ?? []);
   const isLoading = activeTab === "mine" ? mineLoading : spaceLoading;
+  const activeTotal = activeTab === "mine" ? (mineData?.total ?? 0) : (spaceData?.total ?? 0);
+  const activePage = activeTab === "mine" ? minePage : spacePage;
+  const totalPages = Math.max(1, Math.ceil(activeTotal / pageSize));
 
   const copyLink = async (share: ShareView) => {
     try {
@@ -224,12 +243,15 @@ export function SharesView() {
               value: space.id,
               label: space.name,
             }))}
-            onChange={setSpaceSelection}
+            onChange={(value) => {
+              setSpaceSelection(value);
+              setSpacePage(1);
+            }}
             className="h-9 w-52"
             disabled={spacesLoading}
           />
           <span className="text-xs text-muted">
-            {activeSpace ? `「${activeSpace.name}」` : ""}当前显示 {shares.length} 个分享
+            {activeSpace ? `「${activeSpace.name}」` : ""}当前显示 {shares.length} / {activeTotal} 个分享
           </span>
         </div>
       ) : null}
@@ -265,7 +287,7 @@ export function SharesView() {
       ) : (
         <div className="overflow-hidden rounded-xl border border-border bg-surface">
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[720px] text-sm">
+            <table className="w-full min-w-[920px] text-sm">
               <thead className="border-b border-border bg-surface-muted/60 text-xs text-muted">
                 <tr>
                   <th className="px-4 py-2.5 text-left font-medium">分享内容</th>
@@ -277,7 +299,8 @@ export function SharesView() {
                   <th className="w-24 px-4 py-2.5 text-center font-medium">状态</th>
                   <th className="w-28 px-4 py-2.5 text-center font-medium">提取码</th>
                   <th className="w-36 px-4 py-2.5 text-center font-medium">过期时间</th>
-                  <th className="w-28 px-4 py-2.5 text-center font-medium">下载次数</th>
+                  <th className="w-28 px-4 py-2.5 text-center font-medium">访问 / 下载</th>
+                  <th className="w-36 px-4 py-2.5 text-center font-medium">最近访问</th>
                   <th className="w-32 px-4 py-2.5 text-center font-medium">操作</th>
                 </tr>
               </thead>
@@ -337,8 +360,11 @@ export function SharesView() {
                         {share.expiresAt ? formatDate(share.expiresAt) : "永久有效"}
                       </td>
                       <td className="px-4 py-3 text-center text-xs text-muted">
-                        {share.downloadCount}
+                        {share.viewCount} / {share.downloadCount}
                         {share.maxDownloads ? ` / ${share.maxDownloads}` : " / 不限"}
+                      </td>
+                      <td className="px-4 py-3 text-center text-xs text-muted">
+                        {share.lastAccessedAt ? formatDate(share.lastAccessedAt) : "-"}
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex justify-center gap-1">
@@ -375,6 +401,37 @@ export function SharesView() {
                 })}
               </tbody>
             </table>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-3 text-xs text-muted">
+            <span>
+              第 {activePage} / {totalPages} 页
+            </span>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={activePage <= 1}
+                onClick={() =>
+                  activeTab === "mine"
+                    ? setMinePage((current) => Math.max(1, current - 1))
+                    : setSpacePage((current) => Math.max(1, current - 1))
+                }
+              >
+                上一页
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={activePage >= totalPages}
+                onClick={() =>
+                  activeTab === "mine"
+                    ? setMinePage((current) => current + 1)
+                    : setSpacePage((current) => current + 1)
+                }
+              >
+                下一页
+              </Button>
+            </div>
           </div>
         </div>
       )}

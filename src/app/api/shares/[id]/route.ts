@@ -32,7 +32,7 @@ export const DELETE = apiRoute(
   async (_request: Request, context: { params: Promise<{ id: string }> }) => {
     const user = await requireUser();
     const { id } = await context.params;
-    await deleteShare(user.id, id);
+    await deleteShare(user.id, id, { allowAdmin: user.role === "admin" });
     return ok({ success: true });
   },
 );

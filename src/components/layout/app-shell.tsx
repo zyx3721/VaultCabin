@@ -54,6 +54,7 @@ const ADMIN_NAV_ITEMS = [
   { href: "/admin", label: "概览", icon: LayoutDashboard, exact: true },
   { href: "/admin/users", label: "用户管理", icon: Users },
   { href: "/admin/spaces", label: "空间管理", icon: FolderKanban },
+  { href: "/admin/shares", label: "分享管理", icon: Share2 },
   { href: "/admin/audit", label: "操作审计", icon: ScrollText },
   { href: "/admin/auth", label: "认证配置", icon: KeyRound },
 ];
@@ -69,6 +70,7 @@ const PAGE_TITLES: Record<string, string> = {
   "/admin": "管理概览",
   "/admin/users": "用户管理",
   "/admin/spaces": "团队空间管理",
+  "/admin/shares": "分享管理",
   "/admin/audit": "操作审计",
   "/admin/auth": "认证配置",
 };

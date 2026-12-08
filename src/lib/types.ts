@@ -90,6 +90,8 @@ export type ShareView = {
   expiresAt: string | null;
   maxDownloads: number | null;
   downloadCount: number;
+  viewCount: number;
+  lastAccessedAt: string | null;
   createdAt: string;
   status: "active" | "expired" | "exhausted" | "invalid";
 };

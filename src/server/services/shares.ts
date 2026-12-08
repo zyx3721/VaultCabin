@@ -71,9 +71,49 @@ function mapShare(share: ShareWithRelations, viewerId: string) {
     expiresAt: share.expiresAt,
     maxDownloads: share.maxDownloads,
     downloadCount: share.downloadCount,
+    viewCount: 0,
+    lastAccessedAt: null as string | null,
     createdAt: share.createdAt,
     status: targetDeleted ? "invalid" : expired ? "expired" : exhausted ? "exhausted" : "active",
   };
+}
+
+type ShareStats = { viewCount: number; lastAccessedAt: string | null };
+
+async function loadShareStats(shareIds: string[]): Promise<Map<string, ShareStats>> {
+  const stats = new Map<string, ShareStats>();
+  if (shareIds.length === 0) return stats;
+
+  const rows = await prisma.auditLog.groupBy({
+    by: ["resourceId", "action"],
+    where: {
+      resourceType: "share",
+      resourceId: { in: shareIds },
+      action: { in: ["share.view", "share.download"] },
+    },
+    _count: { _all: true },
+    _max: { createdAt: true },
+  });
+
+  for (const row of rows) {
+    if (!row.resourceId) continue;
+    const current = stats.get(row.resourceId) ?? { viewCount: 0, lastAccessedAt: null };
+    if (row.action === "share.view") current.viewCount += row._count._all;
+    const at = row._max.createdAt?.toISOString() ?? null;
+    if (at && (!current.lastAccessedAt || at > current.lastAccessedAt)) {
+      current.lastAccessedAt = at;
+    }
+    stats.set(row.resourceId, current);
+  }
+  return stats;
+}
+
+async function mapSharesWithStats(
+  shares: ShareWithRelations[],
+  viewerId: string,
+): Promise<Array<ReturnType<typeof mapShare> & ShareStats>> {
+  const stats = await loadShareStats(shares.map((share) => share.id));
+  return shares.map((share) => ({ ...mapShare(share, viewerId), ...(stats.get(share.id) ?? {}) }));
 }
 
 function shareToken(): string {
@@ -144,35 +184,104 @@ export async function createShare(userId: string, input: CreateShareInput) {
   };
 }
 
-export async function listShares(userId: string) {
-  const shares = await prisma.share.findMany({
-    where: { ownerId: userId },
-    orderBy: { createdAt: "desc" },
-    include: shareInclude,
-    take: 200,
-  });
+export async function listShares(
+  userId: string,
+  options?: { page?: number; pageSize?: number },
+) {
+  const page = Math.max(1, Math.floor(options?.page ?? 1));
+  const pageSize = Math.min(100, Math.max(1, Math.floor(options?.pageSize ?? 20)));
+  const where = { ownerId: userId };
+  const [total, shares] = await Promise.all([
+    prisma.share.count({ where }),
+    prisma.share.findMany({
+      where,
+      orderBy: { createdAt: "desc" },
+      include: shareInclude,
+      skip: (page - 1) * pageSize,
+      take: pageSize,
+    }),
+  ]);
 
-  return shares.map((share) => mapShare(share, userId));
+  return {
+    shares: await mapSharesWithStats(shares, userId),
+    total,
+    page,
+    pageSize,
+  };
 }
 
 /** 空间拥有者/管理员查看该空间内全部成员的分享。 */
-export async function listSpaceShares(userId: string, spaceId: string) {
+export async function listSpaceShares(
+  userId: string,
+  spaceId: string,
+  options?: { page?: number; pageSize?: number },
+) {
   const scope = await resolveScope(userId, spaceId);
   assertScopeManage(scope);
   const space = await getSpaceOrThrow(spaceId);
-
-  const shares = await prisma.share.findMany({
-    where: {
-      OR: [{ file: { is: { spaceId } } }, { folder: { is: { spaceId } } }],
-    },
-    orderBy: { createdAt: "desc" },
-    include: shareInclude,
-    take: 200,
-  });
+  const page = Math.max(1, Math.floor(options?.page ?? 1));
+  const pageSize = Math.min(100, Math.max(1, Math.floor(options?.pageSize ?? 20)));
+  const where = {
+    OR: [{ file: { is: { spaceId } } }, { folder: { is: { spaceId } } }],
+  };
+  const [total, shares] = await Promise.all([
+    prisma.share.count({ where }),
+    prisma.share.findMany({
+      where,
+      orderBy: { createdAt: "desc" },
+      include: shareInclude,
+      skip: (page - 1) * pageSize,
+      take: pageSize,
+    }),
+  ]);
 
   return {
     space: { id: space.id, name: space.name },
-    shares: shares.map((share) => mapShare(share, userId)),
+    shares: await mapSharesWithStats(shares, userId),
+    total,
+    page,
+    pageSize,
+  };
+}
+
+/** 管理员全局分享视图：按目标名称或分享人搜索。 */
+export async function listAdminShares(options?: {
+  page?: number;
+  pageSize?: number;
+  query?: string;
+}) {
+  const page = Math.max(1, Math.floor(options?.page ?? 1));
+  const pageSize = Math.min(100, Math.max(1, Math.floor(options?.pageSize ?? 20)));
+  const query = options?.query?.trim();
+  const where: Prisma.ShareWhereInput = query
+    ? {
+        OR: [
+          { owner: { is: { name: { contains: query, mode: "insensitive" } } } },
+          { owner: { is: { email: { contains: query, mode: "insensitive" } } } },
+          { file: { is: { name: { contains: query, mode: "insensitive" } } } },
+          { folder: { is: { name: { contains: query, mode: "insensitive" } } } },
+        ],
+      }
+    : {};
+
+  const [total, shares] = await Promise.all([
+    prisma.share.count({ where }),
+    prisma.share.findMany({
+      where,
+      orderBy: { createdAt: "desc" },
+      include: shareInclude,
+      skip: (page - 1) * pageSize,
+      take: pageSize,
+    }),
+  ]);
+
+  const mapped = await mapSharesWithStats(shares, "");
+  return {
+    // 管理员视图不展示提取码明文。
+    shares: mapped.map((share) => ({ ...share, accessCode: null })),
+    total,
+    page,
+    pageSize,
   };
 }
 
@@ -184,7 +293,11 @@ export type UpdateShareInput = {
   password?: string;
 };
 
-async function getManageableShare(userId: string, shareId: string) {
+async function getManageableShare(
+  userId: string,
+  shareId: string,
+  options?: { allowAdmin?: boolean },
+) {
   const share = await prisma.share.findUnique({
     where: { id: shareId },
     select: {
@@ -198,18 +311,32 @@ async function getManageableShare(userId: string, shareId: string) {
 
   const spaceId = share.file?.spaceId ?? share.folder?.spaceId ?? null;
   let managerOverride = false;
+  let adminOverride = false;
   if (share.ownerId !== userId) {
-    if (!spaceId) throw Errors.forbidden("只能管理自己创建的分享");
-    const scope = await resolveScope(userId, spaceId);
-    assertScopeManage(scope);
-    managerOverride = true;
+    if (options?.allowAdmin) {
+      managerOverride = true;
+      adminOverride = true;
+    } else {
+      if (!spaceId) throw Errors.forbidden("只能管理自己创建的分享");
+      const scope = await resolveScope(userId, spaceId);
+      assertScopeManage(scope);
+      managerOverride = true;
+    }
   }
 
-  return { share, spaceId, managerOverride };
+  return { share, spaceId, managerOverride, adminOverride };
 }
 
-export async function deleteShare(userId: string, shareId: string): Promise<void> {
-  const { share, spaceId, managerOverride } = await getManageableShare(userId, shareId);
+export async function deleteShare(
+  userId: string,
+  shareId: string,
+  options?: { allowAdmin?: boolean },
+): Promise<void> {
+  const { share, spaceId, managerOverride, adminOverride } = await getManageableShare(
+    userId,
+    shareId,
+    options,
+  );
 
   await prisma.share.delete({ where: { id: share.id } });
 
@@ -222,6 +349,7 @@ export async function deleteShare(userId: string, shareId: string): Promise<void
       ownerId: share.ownerId,
       spaceId,
       managerOverride,
+      adminOverride,
     },
   });
 
@@ -232,7 +360,7 @@ export async function deleteShare(userId: string, shareId: string): Promise<void
       userId: share.ownerId,
       type: "share.revoked",
       title: "分享已被取消",
-      body: `你在「${spaceName}」创建的分享「${targetName}」已被空间管理员取消。`,
+      body: `你在「${spaceName}」创建的分享「${targetName}」已被${adminOverride ? "系统管理员" : "空间管理员"}取消。`,
       link: "/shares",
     });
   }

@@ -445,11 +445,11 @@ OnlyOffice 需要 Docker 和额外内存；未启用时自动回退浏览器端�
 - `/api/auth/*`：登录、会话、邮箱、密码、企业微信、统一认证中心
 - `/api/files/*`、`/api/folders/*`：文件、文件夹、版本（列表、回滚、历史版本下载/删除）、预览、下载、内容编辑
 - `/api/uploads/*`：分片上传初始化、分片、完成与取消
-- `/api/share/*`、`/api/shares/*`：公开分享与分享管理（`PATCH /api/shares/:id` 可续期、调整下载上限、重置次数或重新生成提取码；`DELETE /api/shares/:id` 允许创建者或所属空间拥有者/管理员取消）
+- `/api/share/*`、`/api/shares/*`：公开分享与分享管理（`GET /api/shares` 与空间分享列表支持 `page/pageSize` 分页并返回访问量、最近访问时间；`PATCH /api/shares/:id` 可续期、调整下载上限、重置次数或重新生成提取码；`DELETE /api/shares/:id` 允许创建者、所属空间拥有者/管理员或系统管理员取消）
 - `/api/spaces/*`：团队空间与成员（`GET /api/spaces` 同时返回有权访问的空间列表与当前用户默认空间；`PATCH /api/spaces/default` 设置或清除默认空间，传 `null` 表示个人空间；`GET /api/spaces/:id/members/candidates?query=` 为邀请成员提供已注册用户联想；`GET /api/spaces/:id/shares` 供空间拥有者/管理员查看空间内全部分享；`POST /api/spaces/:id/leave` 供非拥有者主动退出空间；`DELETE /api/spaces/:id` 仅空间拥有者可删除，空间内文件不进入回收站）
 - `/api/notifications/*`：站内通知（分享被下载、团队空间邀请等；支持单条已读/删除、全部已读、清空）
 - `/api/trash/*`：回收站（列表、恢复、永久删除、清空、批量操作）
-- `/api/admin/*`：用户与空间列表（支持 `page/pageSize/q` 分页检索）、审计（筛选与 CSV 导出）、认证配置、概览
+- `/api/admin/*`：用户与空间列表（支持 `page/pageSize/q` 分页检索）、全局分享治理（`GET /api/admin/shares` 分页检索并查看访问/下载统计）、审计（筛选与 CSV 导出）、认证配置、概览
 - `/api/onlyoffice/*`：OnlyOffice 配置、文件拉取与保存回调
 - `GET /api/health`：健康检查
 

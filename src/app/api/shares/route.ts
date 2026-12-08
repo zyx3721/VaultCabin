@@ -20,9 +20,12 @@ const createSchema = z
     message: "请选择要分享的文件或文件夹",
   });
 
-export const GET = apiRoute(async () => {
+export const GET = apiRoute(async (request: Request) => {
   const user = await requireUser();
-  return ok({ shares: await listShares(user.id) });
+  const url = new URL(request.url);
+  const page = Math.max(1, Number(url.searchParams.get("page") ?? 1) || 1);
+  const pageSize = Math.min(100, Math.max(1, Number(url.searchParams.get("pageSize") ?? 20) || 20));
+  return ok(await listShares(user.id, { page, pageSize }));
 });
 
 export const POST = apiRoute(async (request: Request) => {
