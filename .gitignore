@@ -95,3 +95,6 @@ SHA256SUMS
 deploy/PgSqlData/
 deploy/CloudData/
 deploy/data/
+
+# docker compose
+docker-compose.onlyoffice.yml.*

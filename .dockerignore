@@ -108,3 +108,6 @@ README.md
 README.en.md
 docs/
 verchanglog/
+
+# docker compose
+docker-compose.onlyoffice.yml.*
