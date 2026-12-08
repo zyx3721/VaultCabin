@@ -60,10 +60,10 @@ export function OfficePreview({
         if (!cancelled) setBuffer(data);
       })
       .catch(() => {
-        if (!cancelled) setError("Office 文件加载失败，请下载后查看。");
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) {
+          setError("Office 文件加载失败，请下载后查看。");
+          setLoading(false);
+        }
       });
     return () => {
       cancelled = true;
@@ -143,7 +143,10 @@ export function OfficePreview({
       } catch {
         if (!disposed) setError("该 Office 文件无法解析，可能已损坏或使用了不支持的格式。");
       } finally {
-        if (!disposed) setRendering(false);
+        if (!disposed) {
+          setLoading(false);
+          setRendering(false);
+        }
       }
     };
 
@@ -159,6 +162,7 @@ export function OfficePreview({
     () => sheets[activeSheet] ?? null,
     [activeSheet, sheets],
   );
+  const busy = loading || rendering;
 
   if (tooLarge) {
     return (
@@ -190,7 +194,7 @@ export function OfficePreview({
         maximized ? "min-h-0 flex-1" : "h-[65dvh]",
       )}
     >
-      {loading || rendering ? (
+      {busy ? (
         <div className="flex flex-1 items-center justify-center gap-2 text-sm text-muted">
           <Loader2 className="size-4 animate-spin" />
           正在解析 Office 文件…
@@ -201,7 +205,7 @@ export function OfficePreview({
         <PreviewFallback downloadUrl={fileDownloadUrl} message={error} compact />
       ) : null}
 
-      {!error && kind === "word" ? (
+      {!busy && !error && kind === "word" ? (
         <div className="flex min-h-0 flex-1 flex-col gap-2">
           <div className="flex shrink-0 items-center justify-between rounded-lg border border-border bg-surface-muted px-2 py-1.5">
             <span className="px-1 text-xs text-muted">Word 文档预览</span>
@@ -253,7 +257,7 @@ export function OfficePreview({
         </div>
       ) : null}
 
-      {!error && kind === "sheet" ? (
+      {!busy && !error && kind === "sheet" ? (
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-border">
           <div className="thin-scrollbar flex shrink-0 gap-1 overflow-x-auto border-b border-border bg-surface-muted px-2 py-1.5">
             {sheets.map((sheet, index) => (
@@ -323,13 +327,13 @@ export function OfficePreview({
         </div>
       ) : null}
 
-      {!error && kind === "slides" ? (
+      {!busy && !error && kind === "slides" ? (
         <div className="relative flex min-h-0 flex-1 flex-col">
           <div
             ref={containerRef}
             className="thin-scrollbar flex-1 overflow-auto rounded-lg border border-border bg-surface-muted p-2"
           />
-          {slidesEmpty && !loading && !rendering ? (
+          {slidesEmpty && !busy ? (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 rounded-lg bg-surface/95 text-center">
               <p className="text-sm font-medium text-foreground">该演示文稿没有可显示的幻灯片</p>
               <p className="text-xs text-muted">
