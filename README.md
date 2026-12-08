@@ -320,7 +320,7 @@ docker compose -f deploy/docker-compose.yml up -d
 **1. 校验下载**
 
 ```bash
-VERSION=1.1.2
+VERSION=1.2.0
 mkdir -p /data/vaultcabin && cd /data/vaultcabin
 sha256sum -c SHA256SUMS
 ```
@@ -535,6 +535,7 @@ VaultCabin/
 
 | 版本 | 发布日期 | 更新日志 |
 | ---- | -------- | -------- |
+| [v1.2.0](verchanglog/v1.2.0.md) | 2026-12-09 | 团队空间独立配额与管理员创建、分享/回收站/版本/通知治理、审计四格式导出与界面细节优化 |
 | [v1.1.2](verchanglog/v1.1.2.md) | 2026-12-08 | 最近访问按用户隔离、最后修改者列、无扩展名文本预览与用户编辑修复 |
 | [v1.1.1](verchanglog/v1.1.1.md) | 2026-12-08 | 默认空间偏好、更新脚本版本识别与部署文档补充 |
 | [v1.1.0](verchanglog/v1.1.0.md) | 2026-12-08 | HTTP 复制兼容、成员邀请联想与通知、团队空间分享治理 |
