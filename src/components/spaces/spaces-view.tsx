@@ -87,7 +87,7 @@ export function SpacesView() {
   };
 
   return (
-    <div className="mx-auto max-w-6xl space-y-4 p-4 lg:p-6">
+    <div className="mx-auto max-w-7xl space-y-4 p-4 lg:p-6">
       <div>
         <h2 className="text-lg font-semibold text-foreground">团队空间</h2>
         <p className="mt-0.5 text-sm text-muted">
@@ -96,7 +96,7 @@ export function SpacesView() {
       </div>
 
       {isLoading ? (
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">
           {Array.from({ length: 3 }).map((_, index) => (
             <Skeleton key={index} className="h-36 w-full" />
           ))}
@@ -112,7 +112,7 @@ export function SpacesView() {
           />
         </div>
       ) : (
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">
           {spaces.map((space) => {
             const canManage = isSpaceManageRole(space.role);
             const usedPercent = quotaPercent(space.usedBytes, space.quotaBytes);
