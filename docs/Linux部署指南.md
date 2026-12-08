@@ -729,4 +729,27 @@ binaryTargets = ["native", "rhel-openssl-1.0.x"]
 libquery_engine-rhel-openssl-1.0.x.so.node
 ```
 
+### RHEL/CentOS 7 图片缩略图报 sharp 加载失败
+
+如果日志出现：
+
+```text
+Could not load the "sharp" module using the linux-x64 runtime
+ERR_DLOPEN_FAILED: /lib64/libstdc++.so.6: version `GLIBCXX_3.4.20' not found
+```
+
+说明系统的 glibc/libstdc++ 版本低于 sharp 0.35.x 预编译二进制的运行要求；其捆绑的 libvips 还需要 glibc 2.28。
+
+当前项目已将 sharp 固定为 0.32.6，以兼容 CentOS/RHEL 7 的 glibc 2.17 与 libstdc++ 4.8。请使用包含该版本的新版发布包；若自行构建，确认：
+
+```bash
+node -e "console.log(require('sharp').versions.vips)"
+# 应输出 8.14.5
+find .next/standalone/node_modules -path '*sharp*' -name '*.node'
+```
+
+发布包内应存在 `sharp/build/Release/sharp-linux-x64.node`。
+
+sharp 0.32.6 是兼容旧系统的版本，旧版 libvips 处理不受信任图片时存在安全风险；建议后续升级系统，或改用基于 Debian 的 Docker 镜像部署。
+
 Docker 镜像内部使用 Debian 运行时，不受宿主机 RHEL/CentOS 的 OpenSSL 版本影响。
