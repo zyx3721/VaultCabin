@@ -9,10 +9,13 @@ const schema = z.object({
 });
 
 export const GET = apiRoute(
-  async (_request: Request, context: { params: Promise<{ id: string }> }) => {
+  async (request: Request, context: { params: Promise<{ id: string }> }) => {
     const user = await requireUser();
     const { id } = await context.params;
-    return ok(await listSpaceMembers(user.id, id));
+    const url = new URL(request.url);
+    const page = Math.max(1, Number(url.searchParams.get("page") ?? 1) || 1);
+    const pageSize = Math.min(100, Math.max(1, Number(url.searchParams.get("pageSize") ?? 20) || 20));
+    return ok(await listSpaceMembers(user.id, id, { page, pageSize }));
   },
 );
 

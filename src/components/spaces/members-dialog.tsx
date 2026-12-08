@@ -28,7 +28,11 @@ import type {
 
 type MembersResponse = {
   myRole: SpaceRole;
+  owner: SpaceMemberView | null;
   members: SpaceMemberView[];
+  total: number;
+  page: number;
+  pageSize: number;
 };
 
 type MemberRole = "admin" | "editor" | "viewer";
@@ -41,8 +45,9 @@ export function MembersDialog({
   onClose: () => void;
 }) {
   const toast = useToast();
+  const [page, setPage] = useState(1);
   const { data, isLoading, mutate } = useSWR<MembersResponse>(
-    `/api/spaces/${space.id}/members`,
+    `/api/spaces/${space.id}/members?page=${page}&pageSize=20`,
     api.get,
   );
   const [email, setEmail] = useState("");
@@ -58,7 +63,11 @@ export function MembersDialog({
 
   const myRole = data?.myRole ?? space.role;
   const canManage = isSpaceManageRole(myRole);
+  const owner = data?.owner ?? null;
   const members = data?.members ?? [];
+  const displayMembers = owner ? [owner, ...members] : members;
+  const totalMembers = (data?.total ?? 0) + (owner ? 1 : 0);
+  const totalPages = Math.max(1, Math.ceil((data?.total ?? 0) / (data?.pageSize ?? 20)));
 
   useEffect(() => {
     const timer = window.setTimeout(() => setSearchTerm(email.trim()), 200);
@@ -154,6 +163,7 @@ export function MembersDialog({
       await api.delete(`/api/spaces/${space.id}/members/${member.id}`);
       toast.success(`已移除「${member.name}」`);
       setPendingRemove(null);
+      setPage(1);
       await mutate();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "移除失败");
@@ -296,8 +306,9 @@ export function MembersDialog({
             ))}
           </div>
         ) : (
+          <>
           <ul className="divide-y divide-border rounded-lg border border-border">
-            {members.map((member) => {
+            {displayMembers.map((member) => {
               const isOwner = member.role === "owner";
               const memberRole = member.role as SpaceRole;
               return (
@@ -366,6 +377,30 @@ export function MembersDialog({
               );
             })}
           </ul>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-3 py-2 text-xs text-muted">
+            <span>
+              共 {totalMembers} 名成员，第 {data?.page ?? page} / {totalPages} 页
+            </span>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={page <= 1}
+                onClick={() => setPage((current) => Math.max(1, current - 1))}
+              >
+                上一页
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={page >= totalPages}
+                onClick={() => setPage((current) => current + 1)}
+              >
+                下一页
+              </Button>
+            </div>
+          </div>
+          </>
         )}
 
         <p className="flex items-start gap-1.5 text-xs text-muted">

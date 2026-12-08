@@ -4,9 +4,10 @@ import { prisma } from "@/server/db/client";
 import { Errors } from "@/server/http/errors";
 import { isEditableFile } from "@/lib/format";
 import { readBlobBuffer, writeBlobBuffer } from "@/server/storage/local";
-import { formatBytes } from "./blobs";
+import { formatBytes, releaseBlobReference } from "./blobs";
 import { getAccessibleFile, getUserDisplayName } from "./files";
 import { reserveUserQuota } from "./quota";
+import { pruneFileVersions } from "./versions";
 
 export const MAX_EDITABLE_BYTES = 5 * 1024 * 1024;
 export const MAX_OFFICE_EDIT_BYTES = 200 * 1024 * 1024;
@@ -83,7 +84,7 @@ export async function saveFileBuffer(input: {
   }
 
   try {
-    const updated = await prisma.$transaction(async (tx) => {
+    const result = await prisma.$transaction(async (tx) => {
       const latest = await tx.file.findFirst({
         where: { id: file.id, deletedAt: null },
       });
@@ -138,8 +139,14 @@ export async function saveFileBuffer(input: {
         },
       });
 
-      return next;
+      const prunedBlobIds = await pruneFileVersions(tx, latest.id, owner.id);
+      return { file: next, prunedBlobIds };
     });
+
+    for (const blobId of result.prunedBlobIds) {
+      await releaseBlobReference(blobId);
+    }
+    const updated = result.file;
 
     await audit({
       userId: input.userId,

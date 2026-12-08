@@ -270,6 +270,7 @@ export type FileVersionsResponse = {
   name: string;
   current: FileVersionItem;
   history: FileVersionItem[];
+  maxVersions: number;
 };
 
 export type SpaceView = {

@@ -1,6 +1,8 @@
 import { prisma } from "@/server/db/client";
 import { audit } from "@/server/audit";
+import type { Prisma } from "@/generated/prisma";
 import { Errors } from "@/server/http/errors";
+import { MAX_FILE_VERSIONS } from "@/server/config/retention";
 import { releaseBlobReference } from "./blobs";
 import { getAccessibleFile, getUserDisplayName } from "./files";
 import { releaseUserQuota, reserveUserQuota } from "./quota";
@@ -38,7 +40,30 @@ export async function listFileVersions(userId: string, fileId: string) {  const 
     isCurrent: false,
   }));
 
-  return { fileId: file.id, name: file.name, current, history };
+  return { fileId: file.id, name: file.name, current, history, maxVersions: MAX_FILE_VERSIONS };
+}
+
+/** 超出保留上限时删除最旧版本，返回需要释放的 Blob ID。 */
+export async function pruneFileVersions(
+  tx: Prisma.TransactionClient,
+  fileId: string,
+  ownerId: string,
+): Promise<string[]> {
+  const excess = await tx.fileVersion.findMany({
+    where: { fileId },
+    orderBy: { version: "desc" },
+    skip: MAX_FILE_VERSIONS,
+    select: { id: true, blobId: true, size: true },
+  });
+  if (excess.length === 0) return [];
+
+  await tx.fileVersion.deleteMany({ where: { id: { in: excess.map((item) => item.id) } } });
+  await releaseUserQuota(
+    tx,
+    ownerId,
+    excess.reduce((total, item) => total + item.size, 0),
+  );
+  return excess.map((item) => item.blobId);
 }
 
 export async function getFileVersionForDownload(
@@ -99,7 +124,7 @@ export async function attachNewVersion(input: {
 }) {
   const accessible = await getAccessibleFile(input.ownerId, input.fileId, "write");
 
-  return prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     const file = await tx.file.findFirst({
       where: { id: accessible.id, deletedAt: null },
     });
@@ -149,8 +174,16 @@ export async function attachNewVersion(input: {
       },
     });
 
-    return { file: updated, blob };
+    const prunedBlobIds = await pruneFileVersions(tx, file.id, file.ownerId);
+
+    return { file: updated, blob, prunedBlobIds };
   });
+
+  for (const blobId of result.prunedBlobIds) {
+    await releaseBlobReference(blobId);
+  }
+
+  return { file: result.file, blob: result.blob };
 }
 
 /** 回滚：当前内容写入 FileVersion，文件切换为目标版本 Blob。 */
@@ -162,7 +195,7 @@ export async function restoreFileVersion(
   const accessible = await getAccessibleFile(userId, fileId, "write");
   const modifierName = await getUserDisplayName(userId);
 
-  const updated = await prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     const version = await tx.fileVersion.findFirst({
       where: { id: versionId, fileId: accessible.id },
     });
@@ -186,7 +219,7 @@ export async function restoreFileVersion(
     // 当前内容已转存为版本并继续占用配额，回滚内容按全量大小追加。
     await reserveUserQuota(tx, accessible.ownerId, version.size);
 
-    return tx.file.update({
+    const updatedFile = await tx.file.update({
       where: { id: accessible.id },
       data: {
         blobId: version.blobId,
@@ -196,15 +229,21 @@ export async function restoreFileVersion(
         lastModifierName: modifierName,
       },
     });
+    const prunedBlobIds = await pruneFileVersions(tx, accessible.id, accessible.ownerId);
+    return { file: updatedFile, prunedBlobIds };
   });
+
+  for (const blobId of result.prunedBlobIds) {
+    await releaseBlobReference(blobId);
+  }
 
   await audit({
     userId,
     action: "file.version.restore",
     resourceType: "file",
     resourceId: fileId,
-    metadata: { versionId, newVersion: updated.currentVersion },
+    metadata: { versionId, newVersion: result.file.currentVersion },
   });
 
-  return updated;
+  return result.file;
 }

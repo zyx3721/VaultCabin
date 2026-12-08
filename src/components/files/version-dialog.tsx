@@ -189,7 +189,7 @@ export function VersionDialog({
           </div>
 
           <p className="text-xs text-muted">
-            历史版本占用存储空间；永久删除文件时会一并释放对应版本。
+            历史版本占用存储空间，最多保留 {data.maxVersions} 个；超出后自动清理最旧版本，永久删除文件时会一并释放。
           </p>
         </div>
       )}

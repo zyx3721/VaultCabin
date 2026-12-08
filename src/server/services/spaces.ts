@@ -314,15 +314,24 @@ export async function searchSpaceMemberCandidates(
   });
 }
 
-export async function listSpaceMembers(userId: string, spaceId: string) {
+export async function listSpaceMembers(
+  userId: string,
+  spaceId: string,
+  options?: { page?: number; pageSize?: number },
+) {
   const scope = await resolveScope(userId, spaceId);
   const space = await getSpaceOrThrow(spaceId);
+  const page = Math.max(1, Math.floor(options?.page ?? 1));
+  const pageSize = Math.min(100, Math.max(1, Math.floor(options?.pageSize ?? 20)));
 
-  const [members, owner] = await Promise.all([
+  const [total, members, owner] = await Promise.all([
+    prisma.spaceMember.count({ where: { spaceId } }),
     prisma.spaceMember.findMany({
       where: { spaceId },
       include: { user: { select: { id: true, email: true, name: true } } },
       orderBy: { createdAt: "asc" },
+      skip: (page - 1) * pageSize,
+      take: pageSize,
     }),
     prisma.user.findUnique({
       where: { id: space.ownerId },
@@ -332,18 +341,19 @@ export async function listSpaceMembers(userId: string, spaceId: string) {
 
   return {
     myRole: scope.role,
-    members: [
-      ...(owner
-        ? [{ id: "owner", userId: owner.id, email: owner.email, name: owner.name, role: "owner" }]
-        : []),
-      ...members.map((member) => ({
-        id: member.id,
-        userId: member.user.id,
-        email: member.user.email,
-        name: member.user.name,
-        role: member.role,
-      })),
-    ],
+    owner: owner
+      ? { id: "owner", userId: owner.id, email: owner.email, name: owner.name, role: "owner" }
+      : null,
+    members: members.map((member) => ({
+      id: member.id,
+      userId: member.user.id,
+      email: member.user.email,
+      name: member.user.name,
+      role: member.role,
+    })),
+    total,
+    page,
+    pageSize,
   };
 }
 
