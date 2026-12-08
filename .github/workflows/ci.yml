@@ -105,6 +105,7 @@ jobs:
             exit 1
           fi
           cp deploy/.env.example release/vaultcabin/.env.example
+          printf '%s\n' "$VERSION" > release/vaultcabin/VERSION
           cat > release/vaultcabin/START.txt <<'EOF'
           VaultCabin standalone 发布包
 
@@ -114,6 +115,7 @@ jobs:
              DB_INIT_ENV=$PWD/.env node ../db-init/db-init.mjs
           4. 启动：node server.js
           5. 访问 http://localhost:3000
+          6. VERSION 文件记录发布版本，请保留；在线更新脚本依赖它识别当前版本。
 
           运行环境：Node.js 20.9+（推荐 22 LTS）与 PostgreSQL。
           升级时替换应用包；数据库结构变更请清空数据库后使用新版 db-init 重新初始化。

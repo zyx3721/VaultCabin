@@ -86,8 +86,16 @@ detect_arch() {
 }
 
 get_current_version() {
-    if [ -f "$VERSION_FILE" ]; then
+    if [ -s "$VERSION_FILE" ]; then
         CURRENT_VERSION=$(tr -d '[:space:]' < "$VERSION_FILE")
+    elif [ -s "$APP_DIR/VERSION" ]; then
+        CURRENT_VERSION=$(tr -d '[:space:]' < "$APP_DIR/VERSION")
+        echo_log_info "从 $APP_DIR/VERSION 检测到当前版本 $CURRENT_VERSION"
+        if echo "$CURRENT_VERSION" > "$VERSION_FILE" 2>/dev/null; then
+            echo_log_info "已写入版本标记: $VERSION_FILE"
+        else
+            echo_log_warn "无法写入版本标记: $VERSION_FILE"
+        fi
     fi
 }
 
@@ -126,6 +134,7 @@ show_version_list() {
         echo_log_info "当前系统 VaultCabin 版本为 \033[32m$CURRENT_VERSION\033[0m，可安装版本（共 $total 个）：\n"
     else
         echo_log_warn "未检测到当前版本，可安装版本（共 $total 个）：\n"
+        echo_log_warn "如果已安装旧版本，可先写入版本标记，例如: echo v1.0.0 | sudo tee $VERSION_FILE\n"
     fi
     local n=0 tag pre marks
     while IFS=$'\t' read -r tag pre; do
@@ -266,6 +275,10 @@ install_packages() {
     mv "$TMP_DIR/db-init" "$DB_INIT_DIR" || echo_log_error "替换数据库初始化包失败"
     [ -d "$DB_INIT_DIR.bak" ] && chown -R --reference="$DB_INIT_DIR.bak" "$DB_INIT_DIR" 2>/dev/null
 
+    if [ -f "$VERSION_FILE" ]; then
+        cp -f "$VERSION_FILE" "$TMP_DIR/VERSION.bak" || echo_log_error "备份版本标记失败"
+    fi
+
     echo "$TARGET_TAG" > "$VERSION_FILE"
     echo_log_info "新版本文件已就绪"
 }
@@ -290,7 +303,13 @@ rollback() {
     [ -d "$APP_DIR.bak" ] && mv "$APP_DIR.bak" "$APP_DIR"
     rm -rf "$DB_INIT_DIR"
     [ -d "$DB_INIT_DIR.bak" ] && mv "$DB_INIT_DIR.bak" "$DB_INIT_DIR"
-    [ -n "$CURRENT_VERSION" ] && echo "$CURRENT_VERSION" > "$VERSION_FILE"
+    if [ -f "$TMP_DIR/VERSION.bak" ]; then
+        cp -f "$TMP_DIR/VERSION.bak" "$VERSION_FILE" 2>/dev/null || true
+    elif [ -n "$CURRENT_VERSION" ]; then
+        echo "$CURRENT_VERSION" > "$VERSION_FILE"
+    else
+        rm -f "$VERSION_FILE"
+    fi
     "$RUN_SCRIPT" start
     echo_log_error "已回滚到旧版本并重启，请检查 $INSTALL_DIR/vaultcabin.log"
 }

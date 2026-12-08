@@ -58,6 +58,13 @@ mkdir -p app db-init data/storage
 
 tar -xzf vaultcabin-${VERSION}.tar.gz -C app --strip-components=1
 tar -xzf vaultcabin-db-init-${VERSION}.tar.gz -C db-init --strip-components=1
+
+# 记录当前版本，供在线更新脚本识别
+if [ -f app/VERSION ]; then
+  cp app/VERSION VERSION
+else
+  echo "v1.1.0" > VERSION
+fi
 ```
 
 得到的目录结构：
@@ -75,6 +82,7 @@ tar -xzf vaultcabin-db-init-${VERSION}.tar.gz -C db-init --strip-components=1
 │   ├── db-init.mjs
 │   ├── schema.sql
 │   └── .env.example
+├── VERSION
 └── data/
     └── storage/
 ```
@@ -321,6 +329,26 @@ tar -czf /data/backup/storage-$(date +%F).tar.gz -C /data/vaultcabin/data storag
 ## 13. 升级
 
 升级前先备份数据库与存储，并保留当前 `.env`。
+
+`update-vaultcabin.sh` 通过安装目录下的 `VERSION` 文件（默认 `/data/vaultcabin/VERSION`）判断当前版本，不会执行应用二进制或查询数据库。v1.1.0 起发布包内置 `app/VERSION`，脚本会自动回退读取并同步到安装目录。
+
+从 v1.0.0 手动解压部署且没有该文件时，先补写版本标记：
+
+```bash
+echo "v1.0.0" | sudo tee /data/vaultcabin/VERSION
+cat /data/vaultcabin/VERSION
+```
+
+使用在线更新脚本：
+
+```bash
+sudo bash scripts/update-vaultcabin.sh --check
+sudo INSTALL_DIR=/data/vaultcabin bash scripts/update-vaultcabin.sh
+```
+
+脚本不在当前目录时，使用实际路径；更新并通过健康检查后，再按 13.1 处理索引。
+
+也可以手动替换：
 
 ```bash
 sudo systemctl stop vaultcabin
