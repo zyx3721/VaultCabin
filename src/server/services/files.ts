@@ -493,6 +493,56 @@ async function buildSearchPaths(
   return result;
 }
 
+export async function buildPathsForItems(
+  items: Array<{ id: string; name: string; folderId?: string | null; parentId?: string | null }>,
+): Promise<Map<string, string>> {
+  const parentOf = new Map<string, string | null>();
+  const nameOf = new Map<string, string>();
+  const needed = new Set<string>();
+
+  for (const item of items) {
+    const parentId = item.folderId !== undefined ? item.folderId : item.parentId;
+    if (parentId) needed.add(parentId);
+  }
+
+  let frontier = [...needed];
+  while (frontier.length > 0) {
+    const rows = await prisma.folder.findMany({
+      where: { id: { in: frontier }, deletedAt: null },
+      select: { id: true, name: true, parentId: true },
+    });
+    const next: string[] = [];
+    for (const row of rows) {
+      parentOf.set(row.id, row.parentId);
+      nameOf.set(row.id, row.name);
+      if (row.parentId && !parentOf.has(row.parentId)) next.push(row.parentId);
+    }
+    frontier = next;
+  }
+
+  const cache = new Map<string, string>();
+  const build = (folderId: string | null, depth = 0): string => {
+    if (!folderId || depth > MAX_FOLDER_DEPTH) return "";
+    const cached = cache.get(folderId);
+    if (cached !== undefined) return cached;
+    const name = nameOf.get(folderId) ?? "";
+    if (!name) return "";
+    const parent = build(parentOf.get(folderId) ?? null, depth + 1);
+    const path = parent ? `${parent}\\${name}` : name;
+    cache.set(folderId, path);
+    return path;
+  };
+
+  const result = new Map<string, string>();
+  for (const item of items) {
+    const parentId =
+      item.folderId !== undefined ? item.folderId : (item.parentId ?? null);
+    const parent = build(parentId);
+    result.set(item.id, parent ? `${parent}\\${item.name}` : item.name);
+  }
+  return result;
+}
+
 export async function searchItems(
   scope: AccessScope,
   query: string,
@@ -568,11 +618,15 @@ export async function listRecentFiles(userId: string, limit = RECENT_FILES_LIMIT
     rows.map((row) => row.file.id),
     [],
   );
-  return rows.map(({ file, accessedAt }) => ({
+  const items = rows.map(({ file, accessedAt }) => ({
     ...toFileView(file, starred.files.has(file.id)),
     spaceName: file.space?.name ?? null,
     lastAccessedAt: accessedAt.toISOString(),
   }));
+  const paths = await buildPathsForItems(
+    items.map((item) => ({ id: item.id, name: item.name, folderId: item.folderId })),
+  );
+  return items.map((item) => ({ ...item, path: paths.get(item.id) ?? item.name }));
 }
 
 /** 按用户记录文件访问时间，团队空间内他人创建的文件同样计入。 */

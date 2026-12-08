@@ -310,27 +310,27 @@ export function SharesView() {
                   return (
                     <tr key={share.id} className="hover:bg-surface-muted/50">
                       <td className="px-4 py-3">
-                        <div className="flex min-w-0 items-center gap-3">
-                          <FileIcon
-                            name={share.name}
-                            kind={share.kind}
-                            className="size-5 shrink-0"
-                          />
-                          <div className="min-w-0">
-                            <Tooltip
-                              content={share.name}
-                              multiline
-                              align="left"
-                              matchWidth
-                              className="min-w-0 w-full"
-                            >
+                        <Tooltip
+                          content={share.path ?? share.name}
+                          multiline
+                          align="left"
+                          matchWidth
+                          className="flex w-full min-w-0"
+                        >
+                          <div className="flex w-full min-w-0 items-center gap-3">
+                            <FileIcon
+                              name={share.name}
+                              kind={share.kind}
+                              className="size-5 shrink-0"
+                            />
+                            <div className="min-w-0 flex-1">
                               <p className="truncate text-foreground">{share.name}</p>
-                            </Tooltip>
-                            <p className="text-xs text-muted">
-                              {share.kind === "file" ? "文件" : "文件夹"}
-                            </p>
+                              <p className="text-xs text-muted">
+                                {share.kind === "file" ? "文件" : "文件夹"}
+                              </p>
+                            </div>
                           </div>
-                        </div>
+                        </Tooltip>
                       </td>
                       {activeTab === "mine" ? (
                         <td className="px-4 py-3 text-center text-xs">

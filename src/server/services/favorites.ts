@@ -1,6 +1,7 @@
 import { prisma } from "@/server/db/client";
 import { Errors } from "@/server/http/errors";
 import {
+  buildPathsForItems,
   getAccessibleFile,
   getAccessibleFolder,
   toFileView,
@@ -92,5 +93,13 @@ export async function listFavorites(userId: string) {
     }
   }
 
-  return items;
+  const paths = await buildPathsForItems(
+    items.map((item) =>
+      item.kind === "file"
+        ? { id: item.id, name: item.name, folderId: item.folderId }
+        : { id: item.id, name: item.name, parentId: item.parentId },
+    ),
+  );
+
+  return items.map((item) => ({ ...item, path: paths.get(item.id) ?? item.name }));
 }

@@ -132,7 +132,7 @@ export async function listTrash(
       names.unshift(folder.name);
       current = folder.parentId;
     }
-    return names.length > 0 ? names.join(" / ") : "根目录";
+    return names.length > 0 ? names.join("\\") : "根目录";
   };
 
   const topFolders = folders.filter(

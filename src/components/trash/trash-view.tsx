@@ -272,10 +272,10 @@ export function TrashView() {
                   />
                 </th>
                 <th className="px-4 py-2.5 text-left font-medium">名称</th>
-                <th className="hidden w-24 px-4 py-2.5 text-center font-medium sm:table-cell">大小</th>
-                <th className="hidden w-36 px-4 py-2.5 text-center font-medium md:table-cell">删除时间</th>
-                <th className="hidden w-40 px-4 py-2.5 text-center font-medium lg:table-cell">保留时间</th>
-                <th className="w-44 px-4 py-2.5 text-center font-medium">操作</th>
+                <th className="hidden w-20 px-4 py-2.5 text-center font-medium sm:table-cell">大小</th>
+                <th className="hidden w-32 px-4 py-2.5 text-center font-medium md:table-cell">删除时间</th>
+                <th className="hidden w-32 px-4 py-2.5 text-center font-medium lg:table-cell">保留时间</th>
+                <th className="w-40 px-4 py-2.5 text-center font-medium">操作</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
@@ -291,26 +291,27 @@ export function TrashView() {
                     />
                   </td>
                   <td className="px-4 py-3">
-                    <div className="flex min-w-0 items-center gap-3">
-                      <FileIcon
-                        name={item.name}
-                        mimeType={item.mimeType}
-                        kind={item.kind}
-                        className="size-5 shrink-0"
-                      />
-                      <Tooltip
-                        content={item.name}
-                        multiline
-                        align="left"
-                        matchWidth
-                        className="min-w-0 w-full"
-                      >
+                    <Tooltip
+                      content={
+                        item.originalPath !== "根目录"
+                          ? `${item.originalPath}\\${item.name}`
+                          : item.name
+                      }
+                      multiline
+                      align="left"
+                      matchWidth
+                      className="flex w-full min-w-0"
+                    >
+                      <div className="flex w-full min-w-0 items-center gap-3">
+                        <FileIcon
+                          name={item.name}
+                          mimeType={item.mimeType}
+                          kind={item.kind}
+                          className="size-5 shrink-0"
+                        />
                         <span className="truncate text-foreground">{item.name}</span>
-                      </Tooltip>
-                      <span className="truncate text-[11px] text-muted">
-                        原位置：{item.originalPath}
-                      </span>
-                    </div>
+                      </div>
+                    </Tooltip>
                   </td>
                   <td className="hidden px-4 py-3 text-center text-xs tabular-nums text-muted sm:table-cell">
                     {item.kind === "file" ? formatBytes(item.size) : "-"}

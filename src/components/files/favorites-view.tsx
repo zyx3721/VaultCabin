@@ -118,11 +118,11 @@ export function FavoritesView() {
                   <tr key={`${item.kind}-${item.id}`} className="hover:bg-surface-muted/50">
                     <td className="px-4 py-3">
                       <Tooltip
-                        content={item.name}
+                        content={item.path ?? item.name}
                         multiline
                         align="left"
                         matchWidth
-                        className="min-w-0 w-full"
+                        className="flex w-full min-w-0"
                       >
                         <button
                           type="button"
@@ -130,7 +130,7 @@ export function FavoritesView() {
                             if (item.kind === "file") setPreview(item);
                             else openFolder(item);
                           }}
-                          className="flex min-w-0 items-center gap-3 text-left"
+                          className="flex w-full min-w-0 items-center gap-3 text-left"
                         >
                           {item.kind === "file" ? (
                             <FileThumb file={item} className="size-8" />

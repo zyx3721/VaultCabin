@@ -77,16 +77,16 @@ export function RecentView() {
                   <tr key={item.id} className="hover:bg-surface-muted/50">
                     <td className="px-4 py-3">
                       <Tooltip
-                        content={item.name}
+                        content={item.path ?? item.name}
                         multiline
                         align="left"
                         matchWidth
-                        className="min-w-0 w-full"
+                        className="flex w-full min-w-0"
                       >
                         <button
                           type="button"
                           onClick={() => setPreview(item)}
-                          className="flex min-w-0 items-center gap-3 text-left"
+                          className="flex w-full min-w-0 items-center gap-3 text-left"
                         >
                           <FileThumb file={item} className="size-8" />
                           <span className="truncate text-foreground">{item.name}</span>

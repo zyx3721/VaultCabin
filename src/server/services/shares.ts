@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { Prisma, type Share } from "@/generated/prisma";
 import { prisma } from "@/server/db/client";
 import { audit } from "@/server/audit";
-import { getAccessibleFile, getAccessibleFolder, scopeWhere } from "./files";
+import { buildPathsForItems, getAccessibleFile, getAccessibleFolder, scopeWhere } from "./files";
 import { createNotification, createShareDownloadNotification } from "./notifications";
 import { assertScopeManage, getSpaceOrThrow, resolveScope, type AccessScope } from "./spaces";
 import { generateShareCode, hashPassword, verifyPassword } from "@/server/auth/password";
@@ -25,6 +25,7 @@ const shareInclude = {
       deletedAt: true,
       size: true,
       spaceId: true,
+      folderId: true,
       space: { select: { name: true } },
     },
   },
@@ -33,6 +34,7 @@ const shareInclude = {
       name: true,
       deletedAt: true,
       spaceId: true,
+      parentId: true,
       space: { select: { name: true } },
     },
   },
@@ -59,6 +61,7 @@ function mapShare(share: ShareWithRelations, viewerId: string) {
     token: share.token,
     kind: share.fileId ? ("file" as const) : ("folder" as const),
     name: share.file?.name ?? share.folder?.name ?? "已删除",
+    path: share.file?.name ?? share.folder?.name ?? "已删除",
     size: share.file?.size ?? null,
     spaceId: share.file?.spaceId ?? share.folder?.spaceId ?? null,
     spaceName: share.file?.space?.name ?? share.folder?.space?.name ?? null,
@@ -112,8 +115,23 @@ async function mapSharesWithStats(
   shares: ShareWithRelations[],
   viewerId: string,
 ): Promise<Array<ReturnType<typeof mapShare> & ShareStats>> {
-  const stats = await loadShareStats(shares.map((share) => share.id));
-  return shares.map((share) => ({ ...mapShare(share, viewerId), ...(stats.get(share.id) ?? {}) }));
+  const [stats, paths] = await Promise.all([
+    loadShareStats(shares.map((share) => share.id)),
+    buildPathsForItems(
+      shares.map((share) =>
+        share.file
+          ? { id: share.id, name: share.file.name, folderId: share.file.folderId }
+          : share.folder
+            ? { id: share.id, name: share.folder.name, parentId: share.folder.parentId }
+            : { id: share.id, name: "已删除" },
+      ),
+    ),
+  ]);
+  return shares.map((share) => ({
+    ...mapShare(share, viewerId),
+    path: paths.get(share.id) ?? share.file?.name ?? share.folder?.name ?? "已删除",
+    ...(stats.get(share.id) ?? {}),
+  }));
 }
 
 function shareToken(): string {

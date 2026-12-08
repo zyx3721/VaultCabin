@@ -78,6 +78,7 @@ export type ShareView = {
   token: string;
   kind: "file" | "folder";
   name: string;
+  path: string;
   size: number | null;
   spaceId: string | null;
   spaceName: string | null;
