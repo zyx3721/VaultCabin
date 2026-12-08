@@ -241,6 +241,8 @@ Blobs, the database, `.env`, and application source are never removed. See [`scr
 | `AUTH_SECRET` | JWT and secret-encryption key; change in production | dev placeholder |
 | `STORAGE_ROOT` | Blob storage root | `./storage` |
 | `MAX_UPLOAD_SIZE` | Max file size (`k/m/g/t`) | `5g` |
+| `TRASH_RETENTION_DAYS` | Trash retention in days | `30` |
+| `MAX_FILE_VERSIONS` | Historical versions kept per file | `20` |
 | `ONLYOFFICE_URL` | Browser-accessible OnlyOffice URL | disabled |
 | `ONLYOFFICE_INTERNAL_URL` | URL the OnlyOffice container uses to reach this app | disabled |
 | `ONLYOFFICE_JWT_SECRET` | Shared OnlyOffice JWT secret | disabled |
@@ -449,7 +451,7 @@ Except for public sharing and login endpoints, APIs require a session cookie. Ma
 - `/api/share/*`, `/api/shares/*` — public sharing and share management (`GET /api/shares` and space share lists support `page/pageSize` and return view counts and last-access time; `PATCH /api/shares/:id` renews, changes the download limit, resets the count or regenerates the access code; `DELETE /api/shares/:id` is allowed for the creator, the owning space's owner/admin or a system admin)
 - `/api/spaces/*` — team spaces and members (`GET /api/spaces` returns both the accessible spaces and the current default space; `PATCH /api/spaces/default` sets or clears the default space, with `null` meaning personal space; `GET /api/spaces/:id/members/candidates?query=` suggests registered users while inviting members; `GET /api/spaces/:id/shares` lets space owners/admins review all shares in the space; `POST /api/spaces/:id/leave` lets non-owner members leave a space; `DELETE /api/spaces/:id` is owner-only and permanently removes the space content)
 - `/api/notifications/*` — in-app notifications (share downloads, team space invitations, etc.; supports per-item read/delete, mark-all-read and clear)
-- `/api/trash/*` — trash (list, restore, purge, empty, batch operations)
+- `/api/trash/*` — trash (`GET /api/trash` supports `page/pageSize` and returns original path, retention days and purge time; expired content is lazily purged based on `TRASH_RETENTION_DAYS`; supports restore, purge, empty and batch operations)
 - `/api/admin/*` — user and space lists (paginated/searchable with `page/pageSize/q`), global share governance (`GET /api/admin/shares` with pagination, view/download stats), audit (filters and CSV export), authentication settings, overview
 - `/api/onlyoffice/*` — OnlyOffice config, source file fetch and save callback
 - `GET /api/health` — health check

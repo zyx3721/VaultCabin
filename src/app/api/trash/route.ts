@@ -7,7 +7,9 @@ export const GET = apiRoute(async (request: Request) => {
   const user = await requireUser();
   const url = new URL(request.url);
   const scope = await resolveScope(user.id, url.searchParams.get("spaceId") || null);
-  return ok(await listTrash(scope));
+  const page = Math.max(1, Number(url.searchParams.get("page") ?? 1) || 1);
+  const pageSize = Math.min(100, Math.max(1, Number(url.searchParams.get("pageSize") ?? 20) || 20));
+  return ok(await listTrash(scope, { page, pageSize }));
 });
 
 export const DELETE = apiRoute(async (request: Request) => {

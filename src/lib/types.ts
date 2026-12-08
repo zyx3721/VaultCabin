@@ -128,6 +128,8 @@ export type TrashItem = {
   mimeType: string | null;
   deletedAt: string;
   originalParentId: string | null;
+  originalPath: string;
+  purgeAt: string;
 };
 
 export type UploadInitResponse = {

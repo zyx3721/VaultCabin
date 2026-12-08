@@ -1,6 +1,7 @@
 import { prisma } from "@/server/db/client";
 import { audit } from "@/server/audit";
 import { Errors } from "@/server/http/errors";
+import { TRASH_RETENTION_DAYS } from "@/server/config/retention";
 import { releaseBlobReference } from "./blobs";
 import { releaseUserQuota } from "./quota";
 import { uniqueItemName } from "./files";
@@ -19,6 +20,8 @@ export type TrashItem = {
   mimeType: string | null;
   deletedAt: string;
   originalParentId: string | null;
+  originalPath: string;
+  purgeAt: string;
 };
 
 function scopeWhere(scope: AccessScope): { ownerId?: string; spaceId?: string | null } {
@@ -47,7 +50,56 @@ function assertWrite(scope: AccessScope): void {
   }
 }
 
-export async function listTrash(scope: AccessScope): Promise<{ items: TrashItem[] }> {
+/** 清理超过保留期的回收站内容；只由拥有写权限的作用域触发。 */
+async function purgeExpiredTrash(scope: AccessScope): Promise<void> {
+  if (!isSpaceWriteRole(scope.role)) return;
+  const cutoff = new Date(Date.now() - TRASH_RETENTION_DAYS * 24 * 60 * 60 * 1000);
+  const [folders, files] = await Promise.all([
+    prisma.folder.findMany({
+      where: { ...scopeWhere(scope), deletedAt: { lt: cutoff } },
+      select: { id: true, parentId: true },
+    }),
+    prisma.file.findMany({
+      where: { ...scopeWhere(scope), deletedAt: { lt: cutoff } },
+      select: { id: true, folderId: true },
+    }),
+  ]);
+  if (folders.length === 0 && files.length === 0) return;
+
+  const expiredFolderIds = new Set(folders.map((folder) => folder.id));
+  for (const folder of folders) {
+    if (folder.parentId && expiredFolderIds.has(folder.parentId)) continue;
+    try {
+      await purgeFolder(scope.userId, folder.id);
+    } catch (error) {
+      console.error(`[trash] 自动清理过期文件夹失败：${folder.id}`, error);
+    }
+  }
+  for (const file of files) {
+    if (file.folderId && expiredFolderIds.has(file.folderId)) continue;
+    try {
+      await purgeFile(scope.userId, file.id);
+    } catch (error) {
+      console.error(`[trash] 自动清理过期文件失败：${file.id}`, error);
+    }
+  }
+}
+
+export async function listTrash(
+  scope: AccessScope,
+  options?: { page?: number; pageSize?: number },
+): Promise<{
+  items: TrashItem[];
+  total: number;
+  page: number;
+  pageSize: number;
+  retentionDays: number;
+}> {
+  await purgeExpiredTrash(scope);
+
+  const page = Math.max(1, Math.floor(options?.page ?? 1));
+  const pageSize = Math.min(100, Math.max(1, Math.floor(options?.pageSize ?? 20)));
+
   const [folders, files, allFolders] = await Promise.all([
     prisma.folder.findMany({
       where: { ...scopeWhere(scope), deletedAt: { not: null } },
@@ -59,20 +111,36 @@ export async function listTrash(scope: AccessScope): Promise<{ items: TrashItem[
     }),
     prisma.folder.findMany({
       where: scopeWhere(scope),
-      select: { id: true, deletedAt: true },
+      select: { id: true, name: true, parentId: true, deletedAt: true },
     }),
   ]);
 
   const deletedFolders = new Set(
     allFolders.filter((folder) => folder.deletedAt !== null).map((folder) => folder.id),
   );
+  const folderMap = new Map(allFolders.map((folder) => [folder.id, folder]));
+
+  const buildOriginalPath = (parentId: string | null): string => {
+    if (!parentId) return "根目录";
+    const names: string[] = [];
+    const visited = new Set<string>();
+    let current: string | null = parentId;
+    while (current && !visited.has(current) && visited.size < 64) {
+      visited.add(current);
+      const folder = folderMap.get(current);
+      if (!folder || folder.deletedAt) return "根目录";
+      names.unshift(folder.name);
+      current = folder.parentId;
+    }
+    return names.length > 0 ? names.join(" / ") : "根目录";
+  };
 
   const topFolders = folders.filter(
     (folder) => !folder.parentId || !deletedFolders.has(folder.parentId),
   );
   const topFiles = files.filter((file) => !file.folderId || !deletedFolders.has(file.folderId));
 
-  const items: TrashItem[] = [
+  const allItems: TrashItem[] = [
     ...topFolders.map((folder) => ({
       kind: "folder" as const,
       id: folder.id,
@@ -81,6 +149,10 @@ export async function listTrash(scope: AccessScope): Promise<{ items: TrashItem[
       mimeType: null,
       deletedAt: (folder.deletedAt as Date).toISOString(),
       originalParentId: folder.trashedFromFolderId,
+      originalPath: buildOriginalPath(folder.trashedFromFolderId),
+      purgeAt: new Date(
+        (folder.deletedAt as Date).getTime() + TRASH_RETENTION_DAYS * 24 * 60 * 60 * 1000,
+      ).toISOString(),
     })),
     ...topFiles.map((file) => ({
       kind: "file" as const,
@@ -90,10 +162,22 @@ export async function listTrash(scope: AccessScope): Promise<{ items: TrashItem[
       mimeType: file.mimeType,
       deletedAt: (file.deletedAt as Date).toISOString(),
       originalParentId: file.trashedFromFolderId,
+      originalPath: buildOriginalPath(file.trashedFromFolderId),
+      purgeAt: new Date(
+        (file.deletedAt as Date).getTime() + TRASH_RETENTION_DAYS * 24 * 60 * 60 * 1000,
+      ).toISOString(),
     })),
   ].sort((a, b) => (a.deletedAt < b.deletedAt ? 1 : -1));
 
-  return { items };
+  const total = allItems.length;
+  const offset = (page - 1) * pageSize;
+  return {
+    items: allItems.slice(offset, offset + pageSize),
+    total,
+    page,
+    pageSize,
+    retentionDays: TRASH_RETENTION_DAYS,
+  };
 }
 
 async function resolveRestoreParent(

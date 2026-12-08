@@ -17,14 +17,23 @@ import useSWR from "swr";
 export function TrashView() {
   const toast = useToast();
   const [spaceId, setSpaceId] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
+  const pageSize = 20;
   const { data: spacesData } = useSWR<{ spaces: SpaceView[] }>("/api/spaces", api.get);
   const spaces = spacesData?.spaces ?? [];
   const currentSpace = spaceId ? spaces.find((space) => space.id === spaceId) : null;
   const canWrite = !spaceId || (currentSpace ? isSpaceWriteRole(currentSpace.role) : false);
-  const trashKey = spaceId
+  const trashBaseKey = spaceId
     ? `/api/trash?spaceId=${encodeURIComponent(spaceId)}`
     : "/api/trash";
-  const { data, isLoading, error, mutate } = useSWR<{ items: TrashItem[] }>(trashKey, api.get);
+  const trashKey = `${trashBaseKey}${trashBaseKey.includes("?") ? "&" : "?"}page=${page}&pageSize=${pageSize}`;
+  const { data, isLoading, error, mutate } = useSWR<{
+    items: TrashItem[];
+    total: number;
+    page: number;
+    pageSize: number;
+    retentionDays: number;
+  }>(trashKey, api.get);
   const [confirmPurge, setConfirmPurge] = useState<TrashItem | null>(null);
   const [confirmEmpty, setConfirmEmpty] = useState(false);
   const [confirmBatchPurge, setConfirmBatchPurge] = useState(false);
@@ -38,6 +47,10 @@ export function TrashView() {
   }, [mutate]);
 
   const items = data?.items ?? [];
+  const total = data?.total ?? 0;
+  const retentionDays = data?.retentionDays ?? 30;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+
   const itemKey = (item: TrashItem) => `${item.kind}:${item.id}`;
   const selectedItems = items.filter((item) => selected.has(itemKey(item)));
   const allSelected = items.length > 0 && selectedItems.length === items.length;
@@ -78,6 +91,7 @@ export function TrashView() {
       toast.success("已永久删除");
       setConfirmPurge(null);
       setSelected(new Set());
+      setPage(1);
       void mutate();
       window.dispatchEvent(new Event("vaultcabin:storage-changed"));
     } catch (error) {
@@ -90,10 +104,11 @@ export function TrashView() {
   const emptyTrash = async () => {
     setBusy(true);
     try {
-      await api.delete(trashKey);
+      await api.delete(trashBaseKey);
       toast.success("回收站已清空");
       setConfirmEmpty(false);
       setSelected(new Set());
+      setPage(1);
       void mutate();
       window.dispatchEvent(new Event("vaultcabin:storage-changed"));
     } catch (error) {
@@ -125,6 +140,7 @@ export function TrashView() {
       setSelected(new Set());
       setConfirmBatchPurge(false);
       if (action === "purge") {
+        setPage(1);
         window.dispatchEvent(new Event("vaultcabin:storage-changed"));
       }
       void mutate();
@@ -143,7 +159,7 @@ export function TrashView() {
         <div>
           <h2 className="text-lg font-semibold text-foreground">回收站</h2>
           <p className="mt-0.5 text-sm text-muted">
-            删除的文件会保留在这里，恢复后可回到原位置；永久删除将释放存储空间。
+            删除的文件会保留在这里，{retentionDays} 天后自动清理；恢复后可回到原位置，永久删除将立即释放存储空间。
           </p>
         </div>
         {items.length > 0 ? (
@@ -165,6 +181,7 @@ export function TrashView() {
           value={spaceId ?? ""}
           onChange={(value) => {
             setSpaceId(value || null);
+            setPage(1);
             setConfirmEmpty(false);
             setConfirmPurge(null);
             setSelected(new Set());
@@ -282,13 +299,17 @@ export function TrashView() {
                       <Tooltip content={item.name} className="min-w-0 max-w-full">
                         <span className="truncate text-foreground">{item.name}</span>
                       </Tooltip>
+                      <span className="truncate text-[11px] text-muted">
+                        原位置：{item.originalPath}
+                      </span>
                     </div>
                   </td>
                   <td className="hidden px-4 py-3 text-center text-xs tabular-nums text-muted sm:table-cell">
                     {item.kind === "file" ? formatBytes(item.size) : "-"}
                   </td>
                   <td className="hidden px-4 py-3 text-center text-xs text-muted md:table-cell">
-                    {formatDate(item.deletedAt)}
+                    <p>{formatDate(item.deletedAt)}</p>
+                    <p className="text-[11px]">保留至 {formatDate(item.purgeAt)}</p>
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex justify-center gap-2">
@@ -316,6 +337,29 @@ export function TrashView() {
               ))}
             </tbody>
           </table>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-3 text-xs text-muted">
+            <span>
+              第 {data?.page ?? page} / {totalPages} 页，共 {total} 项
+            </span>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={page <= 1}
+                onClick={() => setPage((current) => Math.max(1, current - 1))}
+              >
+                上一页
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={page >= totalPages}
+                onClick={() => setPage((current) => current + 1)}
+              >
+                下一页
+              </Button>
+            </div>
+          </div>
         </div>
       )}
 
@@ -384,7 +428,7 @@ export function TrashView() {
       >
         <p className="text-sm text-foreground">确定要清空回收站中的全部内容吗？</p>
         <p className="mt-2 text-xs text-danger">
-          共 {items.length} 项，此操作不可恢复，且会释放对应存储空间。
+          共 {total} 项，此操作不可恢复，且会释放对应存储空间。
         </p>
       </Modal>
     </div>
