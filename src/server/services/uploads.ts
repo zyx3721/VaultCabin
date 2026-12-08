@@ -14,6 +14,41 @@ import { attachNewVersion } from "./versions";
 import { MAX_UPLOAD_BYTES } from "@/server/config/upload-limit";
 
 const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
+const EXPIRED_CLEANUP_LIMIT = 200;
+
+/**
+ * 惰性清理上传会话：
+ * - 过期 uploading 会话先删除数据库行，再清理对应的临时分片目录；
+ * - 已结束会话只保留一天，之后删除行，避免表无限增长。
+ */
+async function cleanupExpiredUploadSessions(): Promise<void> {
+  const now = new Date();
+  const expired = await prisma.uploadSession.findMany({
+    where: { status: "uploading", expiresAt: { lt: now } },
+    select: { id: true },
+    take: EXPIRED_CLEANUP_LIMIT,
+  });
+
+  for (const session of expired) {
+    const deleted = await prisma.uploadSession.deleteMany({
+      where: { id: session.id, status: "uploading", expiresAt: { lt: now } },
+    });
+    if (deleted.count === 1) {
+      try {
+        await cleanupUpload(session.id);
+      } catch (error) {
+        console.error(`[storage] 清理过期上传临时目录失败：${session.id}`, error);
+      }
+    }
+  }
+
+  await prisma.uploadSession.deleteMany({
+    where: {
+      status: { in: ["completed", "aborted"] },
+      updatedAt: { lt: new Date(now.getTime() - SESSION_TTL_MS) },
+    },
+  });
+}
 
 export type InitUploadInput = {
   name: string;
@@ -101,15 +136,8 @@ export async function initUpload(scope: AccessScope, input: InitUploadInput) {
     };
   }
 
-  // 惰性清理过期会话，避免临时目录长期堆积。
-  await prisma.uploadSession.deleteMany({
-    where: {
-      ownerId: scope.userId,
-      spaceId: scope.spaceId,
-      status: "uploading",
-      expiresAt: { lt: new Date() },
-    },
-  });
+  // 惰性清理过期会话与临时目录，避免磁盘和表长期堆积。
+  await cleanupExpiredUploadSessions();
 
   const reusable = await prisma.uploadSession.findFirst({
       where: {

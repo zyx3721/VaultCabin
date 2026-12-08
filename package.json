@@ -19,7 +19,8 @@
     "db:generate": "node scripts/with-db.mjs prisma generate",
     "db:push": "node scripts/with-db.mjs prisma db push --skip-generate",
     "db:seed": "node scripts/with-db.mjs prisma db seed",
-    "db:studio": "node scripts/with-db.mjs prisma studio"
+    "db:studio": "node scripts/with-db.mjs prisma studio",
+    "storage:cleanup": "node scripts/with-db.mjs node scripts/cleanup-upload-tmp.mjs"
   },
   "dependencies": {
     "@prisma/client": "6.19.3",

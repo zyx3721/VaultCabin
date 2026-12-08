@@ -5,6 +5,7 @@ import { SPACE_ROLE_LABEL } from "@/lib/spaces";
 import { releaseBlobReference } from "./blobs";
 import { createNotification } from "./notifications";
 import { releaseUserQuota } from "./quota";
+import { cleanupUpload } from "@/server/storage/local";
 
 export type SpaceRole = "owner" | "admin" | "editor" | "viewer";
 
@@ -214,6 +215,10 @@ export async function deleteSpace(
     file.blobId,
     ...file.versions.map((version) => version.blobId),
   ]);
+  const uploadSessions = await prisma.uploadSession.findMany({
+    where: { spaceId },
+    select: { id: true },
+  });
 
   await prisma.$transaction(async (tx) => {
     for (const [ownerId, size] of usageByOwner) {
@@ -225,6 +230,13 @@ export async function deleteSpace(
 
   for (const blobId of blobIds) {
     await releaseBlobReference(blobId);
+  }
+  for (const session of uploadSessions) {
+    try {
+      await cleanupUpload(session.id);
+    } catch (error) {
+      console.error(`[storage] 清理空间上传临时目录失败：${session.id}`, error);
+    }
   }
 
   await audit({

@@ -41,6 +41,7 @@
 
 | 文件                   | 作用                                                                                            |
 | ---------------------- | ----------------------------------------------------------------------------------------------- |
+| `cleanup-upload-tmp.mjs` | 清理 `storage/tmp` 中无数据库会话或超过 24 小时的孤儿分片，供 `pnpm storage:cleanup` 与 cron 使用 |
 | `clean-vaultcabin.ps1` | 列出并清理 `.next`、`tsconfig.tsbuildinfo`、`storage/tmp` 内容、Prisma Client 和 `node_modules` |
 | `clean-vaultcabin.bat` | 双击启动 PowerShell 清理脚本的入口                                                              |
 
