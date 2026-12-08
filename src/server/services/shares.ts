@@ -2,9 +2,9 @@ import { randomBytes } from "node:crypto";
 import { Prisma, type Share } from "@/generated/prisma";
 import { prisma } from "@/server/db/client";
 import { audit } from "@/server/audit";
-import { getAccessibleFile, getAccessibleFolder } from "./files";
+import { getAccessibleFile, getAccessibleFolder, scopeWhere } from "./files";
 import { createNotification } from "./notifications";
-import { assertScopeManage, getSpaceOrThrow, resolveScope } from "./spaces";
+import { assertScopeManage, getSpaceOrThrow, resolveScope, type AccessScope } from "./spaces";
 import { generateShareCode, hashPassword, verifyPassword } from "@/server/auth/password";
 import { decryptSecret, encryptSecret } from "@/server/auth/secrets";
 import { verifyShareAccess } from "@/server/auth/session";
@@ -278,59 +278,79 @@ export async function assertShareAccess(share: Share, accessToken: string | null
   }
 }
 
-/** 判断文件/文件夹是否位于分享根目录子树内。 */
+/** 分享根目录的作用域由目录自身归属决定，不依赖分享创建者当前的空间成员关系。 */
+export function sharedFolderScope(folder: {
+  ownerId: string;
+  spaceId: string | null;
+}): AccessScope {
+  return { userId: folder.ownerId, spaceId: folder.spaceId, role: "viewer" };
+}
+
+async function getSharedFolderRef(rootFolderId: string): Promise<{
+  id: string;
+  ownerId: string;
+  spaceId: string | null;
+}> {
+  const folder = await prisma.folder.findFirst({
+    where: { id: rootFolderId, deletedAt: null },
+    select: { id: true, ownerId: true, spaceId: true },
+  });
+  if (!folder) throw Errors.notFound("分享的文件夹已被删除");
+  return folder;
+}
+
+/** 判断文件/文件夹是否位于分享根目录子树内，按目标所属作用域校验。 */
 export async function isWithinSharedFolder(
-  ownerId: string,
-  rootFolderId: string,
+  root: { id: string; ownerId: string; spaceId: string | null },
   target: { fileId?: string; folderId?: string },
 ): Promise<boolean> {
+  const scope = sharedFolderScope(root);
   let currentFolderId: string | null = null;
 
   if (target.fileId) {
     const file = await prisma.file.findFirst({
-      where: { id: target.fileId, ownerId, deletedAt: null },
+      where: { ...scopeWhere(scope), id: target.fileId, deletedAt: null },
       select: { folderId: true },
     });
     if (!file) return false;
     currentFolderId = file.folderId;
   } else if (target.folderId) {
+    if (target.folderId === root.id) return true;
     currentFolderId = target.folderId;
   } else {
     return false;
   }
 
-  let depth = 0;
-  while (currentFolderId && depth < 64) {
-    if (currentFolderId === rootFolderId) return true;
+  const visited = new Set<string>();
+  while (currentFolderId && !visited.has(currentFolderId) && visited.size < 64) {
+    visited.add(currentFolderId);
+    if (currentFolderId === root.id) return true;
     const folder: { parentId: string | null } | null = await prisma.folder.findFirst({
-      where: { id: currentFolderId, ownerId, deletedAt: null },
+      where: { ...scopeWhere(scope), id: currentFolderId, deletedAt: null },
       select: { parentId: true },
     });
     currentFolderId = folder?.parentId ?? null;
-    depth += 1;
   }
 
   return false;
 }
 
-export async function listSharedFolder(
-  ownerId: string,
-  rootFolderId: string,
-  relativeFolderId: string | null,
-) {
+export async function listSharedFolder(rootFolderId: string, relativeFolderId: string | null) {
+  const root = await getSharedFolderRef(rootFolderId);
   // 兼容空字符串：未指定子目录时回落到分享根目录。
   const folderId = relativeFolderId ? relativeFolderId : rootFolderId;
-  if (!(await isWithinSharedFolder(ownerId, rootFolderId, { folderId }))) {
+  if (!(await isWithinSharedFolder(root, { folderId }))) {
     throw Errors.notFound("文件夹不存在");
   }
 
+  const scope = sharedFolderScope(root);
   const [folders, files] = await Promise.all([
     prisma.folder.findMany({
-      where: { ownerId, parentId: folderId, deletedAt: null },
+      where: { ...scopeWhere(scope), parentId: folderId, deletedAt: null },
       orderBy: { name: "asc" },
     }),
     prisma.file.findMany({
-      where: { ownerId, folderId, deletedAt: null },
+      where: { ...scopeWhere(scope), folderId, deletedAt: null },
       orderBy: { name: "asc" },
     }),
   ]);
@@ -362,7 +382,7 @@ export async function getSharedFileForDownload(
 ) {
   if (share.fileId) {
     const file = await prisma.file.findFirst({
-      where: { id: share.fileId, ownerId: share.ownerId, deletedAt: null },
+      where: { id: share.fileId, deletedAt: null },
       include: { blob: true },
     });
     if (!file) throw Errors.notFound("文件不存在");
@@ -370,23 +390,35 @@ export async function getSharedFileForDownload(
   }
 
   if (!share.folderId || !requestedFileId) throw Errors.invalid("请选择要下载的文件");
-  if (!(await isWithinSharedFolder(share.ownerId, share.folderId, { fileId: requestedFileId }))) {
+  const root = await getSharedFolderRef(share.folderId);
+  if (!(await isWithinSharedFolder(root, { fileId: requestedFileId }))) {
     throw Errors.forbidden("该文件不在分享范围内");
   }
 
+  const scope = sharedFolderScope(root);
   const file = await prisma.file.findFirst({
-    where: { id: requestedFileId, ownerId: share.ownerId, deletedAt: null },
+    where: { ...scopeWhere(scope), id: requestedFileId, deletedAt: null },
     include: { blob: true },
   });
   if (!file) throw Errors.notFound("文件不存在");
   return file;
 }
 
+export async function getSharedFolderScope(rootFolderId: string): Promise<AccessScope> {
+  return sharedFolderScope(await getSharedFolderRef(rootFolderId));
+}
+
 export async function recordShareDownload(share: Share, fileId: string, fileName: string) {
-  await prisma.share.update({
-    where: { id: share.id },
-    data: { downloadCount: { increment: 1 } },
-  });
+  const updated = await prisma.$executeRaw`
+    UPDATE "share"
+    SET "downloadCount" = "downloadCount" + 1
+    WHERE "id" = ${share.id}
+      AND ("maxDownloads" IS NULL OR "downloadCount" < "maxDownloads")
+  `;
+  if (updated !== 1) {
+    throw new AppError("SHARE_EXHAUSTED", "分享下载次数已用完", 410);
+  }
+
   await audit({
     userId: share.ownerId,
     action: "share.download",

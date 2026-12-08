@@ -816,6 +816,15 @@ export async function softDeleteFolder(
       where: { id: { in: subtree.fileIds } },
       data: { deletedAt: now },
     }),
+    // 软删除时同步撤销分享，避免恢复后旧链接重新生效。
+    prisma.share.deleteMany({
+      where: {
+        OR: [
+          { folderId: { in: [folder.id, ...subtree.folderIds] } },
+          { fileId: { in: subtree.fileIds } },
+        ],
+      },
+    }),
   ]);
 
   await audit({
@@ -835,10 +844,14 @@ export async function softDeleteFolder(
 export async function softDeleteFile(scope: AccessScope, fileId: string): Promise<void> {
   assertScopeWrite(scope);
   const file = await getFileOrThrow(scope, fileId);
-  await prisma.file.update({
-    where: { id: file.id },
-    data: { deletedAt: new Date(), trashedFromFolderId: file.folderId },
-  });
+  await prisma.$transaction([
+    prisma.file.update({
+      where: { id: file.id },
+      data: { deletedAt: new Date(), trashedFromFolderId: file.folderId },
+    }),
+    // 与文件夹删除保持一致：软删除即撤销分享，恢复后不会复活旧链接。
+    prisma.share.deleteMany({ where: { fileId: file.id } }),
+  ]);
   await audit({
     userId: scope.userId,
     action: "file.delete",

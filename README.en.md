@@ -86,7 +86,7 @@ Local accounts, AD/LDAP, WeCom direct login and WeCom unified auth center (SSO) 
   </tr>
 </table>
 
-Share links support access codes, expiry and download limits. Public share pages can browse folders, preview files and download them. Markdown, images, PDF and Office documents can be previewed in the browser.
+Share links support access codes, expiry and download limits. Deleting a file or removing a space member revokes related shares, and inline previews count against limited downloads. Public share pages can browse folders, preview files and download them. Markdown, images, PDF and Office documents can be previewed in the browser.
 
 ### Trash and settings
 

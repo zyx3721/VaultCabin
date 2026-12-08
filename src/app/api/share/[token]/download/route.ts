@@ -6,10 +6,10 @@ import {
   assertShareAccess,
   getShareOrThrow,
   getSharedFileForDownload,
+  getSharedFolderScope,
   recordShareDownload,
 } from "@/server/services/shares";
 import { collectZipEntries } from "@/server/services/files";
-import { resolveScope } from "@/server/services/spaces";
 import { createZipStream } from "@/server/services/zip";
 import { blobStat } from "@/server/storage/local";
 
@@ -28,7 +28,7 @@ export const GET = apiRoute(
     if (!share.fileId && !fileId) {
       if (!share.folderId) throw Errors.notFound("分享目标不存在");
 
-      const zipScope = await resolveScope(share.ownerId, share.folder?.spaceId ?? null);
+      const zipScope = await getSharedFolderScope(share.folderId);
       const entries = await collectZipEntries(zipScope, [], [share.folderId]);
       if (entries.length === 0) throw Errors.notFound("文件夹为空，没有可下载的文件");
 
@@ -61,8 +61,12 @@ export const GET = apiRoute(
       cacheControl: "private, max-age=300",
     });
 
-    // 内联预览不计入下载量，只有实际下载文件才记录。
-    if (!inline && (response.status === 200 || response.status === 206)) {
+    // 限次分享下内联预览与分段请求也计入次数，避免绕过下载上限；
+    // 未限次分享不记录预览，也不把视频分段请求重复计数。
+    const shouldCount = share.maxDownloads
+      ? true
+      : !inline && !request.headers.get("range");
+    if (shouldCount && (response.status === 200 || response.status === 206)) {
       await recordShareDownload(share, file.id, file.name);
     }
 

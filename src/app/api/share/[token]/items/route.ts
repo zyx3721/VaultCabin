@@ -29,7 +29,7 @@ export const GET = apiRoute(
 
     if (!share.folderId) return ok({ folderId: null, items: [] });
 
-    const result = await listSharedFolder(share.ownerId, share.folderId, folderId);
+    const result = await listSharedFolder(share.folderId, folderId);
     return ok(result);
   },
 );

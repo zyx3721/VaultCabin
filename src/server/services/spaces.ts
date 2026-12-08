@@ -410,12 +410,22 @@ export async function removeSpaceMember(
   });
   if (!member) throw Errors.notFound("成员不存在");
 
+  // 成员被移出空间后，其在本空间创建的分享应同步失效。
+  const shares = await prisma.share.findMany({
+    where: {
+      ownerId: member.userId,
+      OR: [{ file: { is: { spaceId } } }, { folder: { is: { spaceId } } }],
+    },
+    select: { id: true },
+  });
+
   await prisma.$transaction([
     prisma.spaceMember.delete({ where: { id: member.id } }),
     prisma.user.updateMany({
       where: { id: member.userId, defaultSpaceId: spaceId },
       data: { defaultSpaceId: null },
     }),
+    prisma.share.deleteMany({ where: { id: { in: shares.map((share) => share.id) } } }),
   ]);
 }
 
