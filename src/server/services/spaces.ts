@@ -1,7 +1,9 @@
 import { audit } from "@/server/audit";
 import { prisma } from "@/server/db/client";
 import { Errors } from "@/server/http/errors";
+import { SPACE_ROLE_LABEL } from "@/lib/spaces";
 import { releaseBlobReference } from "./blobs";
+import { createNotification } from "./notifications";
 
 export type SpaceRole = "owner" | "admin" | "editor" | "viewer";
 
@@ -294,12 +296,18 @@ export async function addSpaceMember(
 
   const target = await prisma.user.findUnique({
     where: { email: email.trim().toLowerCase() },
-    select: { id: true, status: true },
+    select: { id: true, status: true, email: true },
   });
   if (!target) throw Errors.notFound("该邮箱尚未注册");
   if (target.status !== "active") throw Errors.invalid("该用户已被禁用");
 
-  const space = await getSpaceOrThrow(spaceId);
+  const [space, inviter] = await Promise.all([
+    getSpaceOrThrow(spaceId),
+    prisma.user.findUnique({
+      where: { id: userId },
+      select: { name: true, email: true },
+    }),
+  ]);
   if (space.ownerId === target.id) throw Errors.invalid("空间拥有者无需添加");
 
   const existing = await prisma.spaceMember.findUnique({
@@ -309,6 +317,22 @@ export async function addSpaceMember(
 
   const member = await prisma.spaceMember.create({
     data: { spaceId, userId: target.id, role },
+  });
+
+  await audit({
+    userId,
+    action: "space.member.add",
+    resourceType: "space",
+    resourceId: spaceId,
+    metadata: { email: target.email, role, memberUserId: target.id },
+  });
+
+  await createNotification({
+    userId: target.id,
+    type: "space.invite",
+    title: "你已加入团队空间",
+    body: `${inviter?.name || inviter?.email || "空间管理员"}邀请你加入「${space.name}」，你的角色为${SPACE_ROLE_LABEL[role as SpaceRole]}。`,
+    link: `/?space=${spaceId}`,
   });
 
   return { id: member.id, userId: target.id, role: member.role };

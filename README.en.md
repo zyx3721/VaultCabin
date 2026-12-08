@@ -114,7 +114,7 @@ User and quota management, team space management, 7-day share visit/download tre
 - **File management** — multi-level folders, rename, move, search, type filter, list/grid views, drag-and-drop upload, bulk operations, favorites and recent access.
 - **Large transfers** — 5 MB chunks, concurrent uploads, resume, SHA-256 instant upload and content-addressed deduplication.
 - **Version history** — uploads, text edits and OnlyOffice saves create new versions; versions can be restored.
-- **Team spaces** — create/rename spaces, invite members, owner/admin/editor/viewer roles, isolated files, shares and trash.
+- **Team spaces** — create/rename spaces, invite members, owner/admin/editor/viewer roles, isolated files, shares and trash; invited users receive an in-app notification.
 - **Sharing** — file/folder links, 4-16 character access codes, expiry, download limits and revocation; share views and actual downloads are recorded.
 - **Preview** — images, video, audio, PDF, Markdown, code and Office files. Markdown supports H1-H6, emoji shortcodes, math, syntax highlighting and source mode. PDF/images support in-app maximize.
 - **Editing** — text, Markdown, code, JSON and CSV files with versioned saves. Markdown provides a split editor, scroll sync and formatting toolbar.
@@ -448,6 +448,7 @@ Except for public sharing and login endpoints, APIs require a session cookie. Ma
 - `/api/uploads/*` — chunked upload init, chunks, complete and cancel
 - `/api/share/*`, `/api/shares/*` — public sharing and share management
 - `/api/spaces/*` — team spaces and members (`GET /api/spaces/:id/members/candidates?query=` suggests registered users while inviting members; `DELETE /api/spaces/:id` is owner-only and permanently removes the space content)
+- `/api/notifications/*` — in-app notifications (share downloads, team space invitations, etc.)
 - `/api/trash/*` — trash
 - `/api/admin/*` — users, audit, authentication settings, overview
 - `/api/onlyoffice/*` — OnlyOffice config, source file fetch and save callback
