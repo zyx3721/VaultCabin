@@ -78,7 +78,7 @@ export function SelectMenu({
     if (!rect) return;
 
     const menuWidth = Math.max(rect.width, 160);
-    const estimatedHeight = Math.min(options.length * 36 + 8, 264);
+    const estimatedHeight = Math.min(options.length * 40 + 8, 320);
     const spaceBelow = window.innerHeight - rect.bottom;
     const top =
       spaceBelow < estimatedHeight + 8
@@ -131,7 +131,7 @@ export function SelectMenu({
                 width: position.width,
                 zIndex: 75,
               }}
-              className="scrollbar-hide max-h-64 overflow-y-auto rounded-xl border border-border bg-surface py-1 shadow-lg"
+              className="scrollbar-hide max-h-80 overflow-y-auto rounded-xl border border-border bg-surface py-1 shadow-lg"
             >
               {options.map((option) => {
                 const active = option.value === value;
@@ -146,7 +146,7 @@ export function SelectMenu({
                       setOpen(false);
                     }}
                     className={cn(
-                      "flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm transition-colors",
+                      "flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left text-sm transition-colors",
                       active
                         ? "bg-primary-soft text-primary"
                         : "text-foreground hover:bg-surface-muted",
