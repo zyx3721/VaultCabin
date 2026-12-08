@@ -27,3 +27,6 @@
 *.zip binary
 *.tar.gz binary
 *.rar binary
+
+# pnpm 补丁保持原样，避免换行符转换导致补丁哈希不一致
+patches/*.patch -text

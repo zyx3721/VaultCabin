@@ -508,6 +508,7 @@ VaultCabin/
 │   └── server/              auth、http、services、storage
 ├── prisma/                  schema 与 seed
 ├── deploy/                  Dockerfile、Compose、Nginx、入口脚本
+├── patches/                 pnpm 依赖补丁（sharp 下载源）
 ├── scripts/                 数据库、冒烟测试与缓存清理脚本
 ├── verchanglog/             版本更新日志
 ├── .github/workflows/       CI/CD

@@ -18,6 +18,7 @@ RUN corepack enable \
   && rm -rf /var/lib/apt/lists/*
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY patches ./patches
 RUN pnpm config set registry "${NPM_REGISTRY}" \
   && pnpm install --frozen-lockfile
 

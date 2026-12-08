@@ -509,6 +509,7 @@ VaultCabin/
 │   └── server/              auth, http, services, storage
 ├── prisma/                  schema and seed
 ├── deploy/                  Dockerfile, Compose, Nginx, entrypoint
+├── patches/                 pnpm dependency patches (sharp download source)
 ├── scripts/                 database, smoke-test and cache-cleanup scripts
 ├── verchanglog/             release notes
 ├── .github/workflows/       CI/CD

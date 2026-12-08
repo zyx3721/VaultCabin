@@ -184,6 +184,9 @@ settings:
 overrides:
   sharp: 0.32.6
 
+patchedDependencies:
+  sharp@0.32.6: e2d69f652a09c0b46e70fce2c58d6e948f4b49a5b2aa55d12a97200e48c4dfdb
+
 importers:
 
   .:
@@ -274,7 +277,7 @@ importers:
         version: 6.0.0
       sharp:
         specifier: 0.32.6
-        version: 0.32.6(bare-buffer@3.7.4)
+        version: 0.32.6(patch_hash=e2d69f652a09c0b46e70fce2c58d6e948f4b49a5b2aa55d12a97200e48c4dfdb)(bare-buffer@3.7.4)
       swr:
         specifier: ^2.5.1
         version: 2.5.1(react@19.3.1)
@@ -6315,7 +6318,7 @@ snapshots:
       '@next/swc-linux-x64-musl': 16.5.0
       '@next/swc-win32-arm64-msvc': 16.5.0
       '@next/swc-win32-x64-msvc': 16.5.0
-      sharp: 0.32.6(bare-buffer@3.7.4)
+      sharp: 0.32.6(patch_hash=e2d69f652a09c0b46e70fce2c58d6e948f4b49a5b2aa55d12a97200e48c4dfdb)(bare-buffer@3.7.4)
     transitivePeerDependencies:
       - '@babel/core'
       - '@next/safe-image-optimization-wasm32'
@@ -6841,7 +6844,7 @@ snapshots:
 
   setimmediate@1.0.5: {}
 
-  sharp@0.32.6(bare-buffer@3.7.4):
+  sharp@0.32.6(patch_hash=e2d69f652a09c0b46e70fce2c58d6e948f4b49a5b2aa55d12a97200e48c4dfdb)(bare-buffer@3.7.4):
     dependencies:
       color: 4.2.3
       detect-libc: 2.1.2
