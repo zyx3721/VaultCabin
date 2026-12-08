@@ -1320,9 +1320,15 @@ export function FileBrowser() {
                   <button
                     type="button"
                     onClick={() => handleOpen(item)}
-                    className="text-xs text-muted"
+                    className="flex flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 text-xs text-muted"
                   >
-                    {item.size !== undefined ? formatBytes(item.size) : "文件夹"}
+                    <span className="tabular-nums">
+                      {item.size !== undefined ? formatBytes(item.size) : "文件夹"}
+                    </span>
+                    <span aria-hidden="true" className="text-muted/60">
+                      ·
+                    </span>
+                    <span className="tabular-nums">{formatDate(item.updatedAt)}</span>
                   </button>
                 </div>
               </div>
