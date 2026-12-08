@@ -1,4 +1,5 @@
 import { requireUser } from "@/server/auth/session";
+import { audit } from "@/server/audit";
 import { apiRoute, ok } from "@/server/http/response";
 import { getAccessibleFile } from "@/server/services/files";
 import {
@@ -21,6 +22,13 @@ export const GET = apiRoute(
     }
 
     const result = await buildOnlyOfficeConfig({ user, file, mode });
+    await audit({
+      userId: user.id,
+      action: "file.office.open",
+      resourceType: "file",
+      resourceId: file.id,
+      metadata: { name: file.name, mode },
+    });
     return ok({ enabled: true, ...result });
   },
 );

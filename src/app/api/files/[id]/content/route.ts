@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { requireUser } from "@/server/auth/session";
+import { audit } from "@/server/audit";
 import { apiRoute, ok } from "@/server/http/response";
 import {
   getEditableFileContent,
@@ -15,7 +16,15 @@ export const GET = apiRoute(
   async (_request: Request, context: { params: Promise<{ id: string }> }) => {
     const user = await requireUser();
     const { id } = await context.params;
-    return ok(await getEditableFileContent(user.id, id));
+    const content = await getEditableFileContent(user.id, id);
+    await audit({
+      userId: user.id,
+      action: "file.content.read",
+      resourceType: "file",
+      resourceId: id,
+      metadata: { name: content.name, size: content.size },
+    });
+    return ok(content);
   },
 );
 

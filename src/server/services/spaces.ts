@@ -161,6 +161,14 @@ export async function createSpace(userId: string, name: string) {
     data: { name: trimmed, ownerId: userId },
   });
 
+  await audit({
+    userId,
+    action: "space.create",
+    resourceType: "space",
+    resourceId: space.id,
+    metadata: { name: space.name },
+  });
+
   return { id: space.id, name: space.name, role: "owner" as const, ownerId: space.ownerId };
 }
 
@@ -172,7 +180,18 @@ export async function renameSpace(userId: string, spaceId: string, name: string)
   if (!trimmed) throw Errors.invalid("空间名称不能为空");
   if (trimmed.length > 60) throw Errors.invalid("空间名称不能超过 60 个字符");
 
-  return prisma.space.update({ where: { id: spaceId }, data: { name: trimmed } });
+  const space = await getSpaceOrThrow(spaceId);
+  const updated = await prisma.space.update({ where: { id: spaceId }, data: { name: trimmed } });
+
+  await audit({
+    userId,
+    action: "space.rename",
+    resourceType: "space",
+    resourceId: spaceId,
+    metadata: { oldName: space.name, newName: updated.name },
+  });
+
+  return updated;
 }
 
 /**
@@ -403,10 +422,21 @@ export async function updateSpaceMemberRole(
   });
   if (!member) throw Errors.notFound("成员不存在");
 
-  return prisma.spaceMember.update({
+  const previousRole = member.role;
+  const updated = await prisma.spaceMember.update({
     where: { id: member.id },
     data: { role },
   });
+
+  await audit({
+    userId,
+    action: "space.member.update",
+    resourceType: "space",
+    resourceId: spaceId,
+    metadata: { memberUserId: member.userId, oldRole: previousRole, newRole: role },
+  });
+
+  return updated;
 }
 
 export async function removeSpaceMember(
@@ -439,6 +469,18 @@ export async function removeSpaceMember(
     }),
     prisma.share.deleteMany({ where: { id: { in: shares.map((share) => share.id) } } }),
   ]);
+
+  await audit({
+    userId,
+    action: "space.member.remove",
+    resourceType: "space",
+    resourceId: spaceId,
+    metadata: {
+      memberUserId: member.userId,
+      role: member.role,
+      revokedShares: shares.length,
+    },
+  });
 }
 
 /** 用户可访问的空间 ID（拥有的 + 加入的），用于最近访问/收藏过滤。 */

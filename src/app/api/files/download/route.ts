@@ -1,5 +1,6 @@
 import { Readable } from "node:stream";
 import { requireUser } from "@/server/auth/session";
+import { audit } from "@/server/audit";
 import { contentDisposition } from "@/server/http/download";
 import { Errors } from "@/server/http/errors";
 import { apiRoute } from "@/server/http/response";
@@ -29,6 +30,19 @@ export const GET = apiRoute(async (request: Request) => {
   const scope = await resolveScope(user.id, url.searchParams.get("spaceId") || null);
   const entries = await collectZipEntries(scope, fileIds, folderIds);
   if (entries.length === 0) throw Errors.notFound("没有可下载的文件");
+
+  await audit({
+    userId: user.id,
+    action: "file.bulk_download",
+    resourceType: "file",
+    metadata: {
+      fileIds: fileIds.length,
+      folderIds: folderIds.length,
+      entries: entries.length,
+      size: entries.reduce((total, entry) => total + entry.size, 0),
+      spaceId: scope.spaceId,
+    },
+  });
 
   const archive = createZipStream(entries);
   const headers = new Headers({

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { audit } from "@/server/audit";
 import { SHARE_TTL_SECONDS, signShareAccess } from "@/server/auth/session";
 import { AppError } from "@/server/http/errors";
 import { apiRoute, ok } from "@/server/http/response";
@@ -15,6 +16,11 @@ export const POST = apiRoute(
     const share = await getShareOrThrow(token);
 
     if (!(await verifySharePassword(share, password))) {
+      await audit({
+        action: "share.verify.failed",
+        resourceType: "share",
+        resourceId: share.id,
+      });
       throw new AppError("INVALID_SHARE_CODE", "提取码不正确", 401);
     }
 
