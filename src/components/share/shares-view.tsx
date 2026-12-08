@@ -448,6 +448,7 @@ export function SharesView() {
         open={Boolean(manageTarget)}
         onClose={() => setManageTarget(null)}
         title="分享设置"
+        description={manageTarget?.name}
         footer={
           newCode ? (
             <Button onClick={() => setManageTarget(null)}>完成</Button>
@@ -456,7 +457,7 @@ export function SharesView() {
               <Button variant="secondary" onClick={() => setManageTarget(null)}>
                 取消
               </Button>
-              <Button loading={manageBusy} onClick={() => void saveManage()}>
+              <Button variant="primary" loading={manageBusy} onClick={() => void saveManage()}>
                 保存
               </Button>
             </>
@@ -465,7 +466,6 @@ export function SharesView() {
       >
         {manageTarget ? (
           <div className="space-y-4">
-            <p className="text-sm text-foreground">「{manageTarget.name}」</p>
             {newCode ? (
               <div className="rounded-lg border border-border bg-surface-muted/60 p-3">
                 <p className="text-xs text-muted">新提取码（仅显示一次）</p>
@@ -520,7 +520,7 @@ export function SharesView() {
                     className="h-9 w-full"
                   />
                 </div>
-                <label className="flex items-center gap-2 text-sm text-foreground">
+                <label className="flex cursor-pointer select-none items-center gap-2 text-sm text-foreground">
                   <input
                     type="checkbox"
                     checked={resetCount}
@@ -529,7 +529,7 @@ export function SharesView() {
                   />
                   重置已下载次数
                 </label>
-                <label className="flex items-center gap-2 text-sm text-foreground">
+                <label className="flex cursor-pointer select-none items-center gap-2 text-sm text-foreground">
                   <input
                     type="checkbox"
                     checked={regenerate}
