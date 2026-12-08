@@ -165,9 +165,19 @@ export function fileKind(name: string, mimeType?: string | null): FileKind {
   return "file";
 }
 
+/** 无扩展名且 MIME 未识别的文件，预览时按内容探测是否为文本。 */
+export function isTextSniffableFile(name: string, mimeType?: string | null): boolean {
+  if (fileExtension(name) !== "") return false;
+
+  const mime = (mimeType ?? "").split(";")[0].trim().toLowerCase();
+  if (mime && mime !== "application/octet-stream") return false;
+
+  return fileKind(name, mimeType) === "file";
+}
+
 export function isPreviewable(name: string, mimeType?: string | null): boolean {
   const kind = fileKind(name, mimeType);
-  return kind !== "archive" && kind !== "file";
+  return kind !== "archive" && (kind !== "file" || isTextSniffableFile(name, mimeType));
 }
 
 export function isMarkdownFile(name: string): boolean {

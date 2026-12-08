@@ -10,7 +10,14 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button, IconButton, Modal } from "@/components/ui";
-import { fileKind, formatBytes, isCodeFile, isMarkdownFile } from "@/lib/format";
+import {
+  fileKind,
+  formatBytes,
+  isCodeFile,
+  isMarkdownFile,
+  isTextSniffableFile,
+} from "@/lib/format";
+import { isLikelyTextBytes, TEXT_PROBE_BYTES } from "@/lib/text-sniff";
 import { cn } from "@/lib/cn";
 import type { FileView } from "@/lib/types";
 import { CodePreview } from "./code-preview";
@@ -29,19 +36,63 @@ export function PreviewModal({
   downloadUrl?: string;
 }) {
   const kind = fileKind(item.name, item.mimeType);
-  const markdown = kind === "text" && isMarkdownFile(item.name);
-  const code = kind === "text" && !markdown && isCodeFile(item.name);
+  const sniffable = isTextSniffableFile(item.name, item.mimeType);
+  const emptySniffable = sniffable && item.size === 0;
   const previewUrl = previewUrlProp ?? `/api/files/${item.id}/preview`;
   const downloadUrl = downloadUrlProp ?? `/api/files/${item.id}/download`;
 
-  const [text, setText] = useState<string | null>(null);
+  const [textMode, setTextMode] = useState(kind === "text" || emptySniffable);
+  const [probing, setProbing] = useState(sniffable && !emptySniffable);
+  const [text, setText] = useState<string | null>(emptySniffable ? "" : null);
   const [textError, setTextError] = useState(false);
   const [textLoading, setTextLoading] = useState(kind === "text");
   const [markdownSource, setMarkdownSource] = useState(false);
   const [maximized, setMaximized] = useState(false);
 
+  const markdown = textMode && isMarkdownFile(item.name);
+  const code = textMode && !markdown && isCodeFile(item.name);
+
   useEffect(() => {
-    if (kind !== "text") return;
+    if (!sniffable || emptySniffable) return;
+
+    let cancelled = false;
+    const controller = new AbortController();
+
+    fetch(previewUrl, {
+      credentials: "same-origin",
+      headers: { Range: `bytes=0-${TEXT_PROBE_BYTES - 1}` },
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        if (!response.ok) return false;
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        if (cancelled || !isLikelyTextBytes(bytes)) return false;
+
+        if (item.size <= TEXT_PROBE_BYTES) {
+          setText(new TextDecoder().decode(bytes));
+          setTextLoading(false);
+        } else {
+          setTextLoading(true);
+        }
+        return true;
+      })
+      .then((isText) => {
+        if (cancelled) return;
+        setProbing(false);
+        if (isText) setTextMode(true);
+      })
+      .catch(() => {
+        if (!cancelled && !controller.signal.aborted) setProbing(false);
+      });
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [sniffable, emptySniffable, previewUrl, item.size]);
+
+  useEffect(() => {
+    if (!textMode || text !== null) return;
 
     let cancelled = false;
 
@@ -64,9 +115,9 @@ export function PreviewModal({
     return () => {
       cancelled = true;
     };
-  }, [kind, previewUrl]);
+  }, [textMode, previewUrl, text]);
 
-  const canMaximize = kind !== "archive" && kind !== "file";
+  const canMaximize = kind !== "archive" && (kind !== "file" || textMode);
 
   return (
     <Modal
@@ -161,7 +212,7 @@ export function PreviewModal({
         </div>
       ) : null}
 
-      {kind === "text" ? (
+      {textMode ? (
         textLoading ? (
           <div className="flex h-40 items-center justify-center gap-2 text-sm text-muted">
             <Loader2 className="size-4 animate-spin" /> 正在加载文本内容…
@@ -218,7 +269,13 @@ export function PreviewModal({
         />
       ) : null}
 
-      {kind === "archive" || kind === "file" ? (
+      {probing ? (
+        <div className="flex h-40 items-center justify-center gap-2 text-sm text-muted">
+          <Loader2 className="size-4 animate-spin" /> 正在识别文件内容…
+        </div>
+      ) : null}
+
+      {kind === "archive" || (kind === "file" && !textMode && !probing) ? (
         <div className="flex flex-col items-center gap-3 py-12 text-center">
           <p className="text-sm text-muted">该文件类型暂不支持在线预览，请下载后查看。</p>
           <a
