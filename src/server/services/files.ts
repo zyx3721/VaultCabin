@@ -4,6 +4,7 @@ import {
   type File as FileRecord,
   type Folder as FolderRecord,
 } from "@/generated/prisma";
+import { RECENT_FILES_LIMIT } from "@/lib/constants";
 import { prisma } from "@/server/db/client";
 import { audit } from "@/server/audit";
 import { Errors } from "@/server/http/errors";
@@ -543,7 +544,7 @@ export async function searchItems(
   };
 }
 
-export async function listRecentFiles(userId: string, limit = 50) {
+export async function listRecentFiles(userId: string, limit = RECENT_FILES_LIMIT) {
   const spaceIds = await getUserSpaceIds(userId);
   const access: Prisma.FileWhereInput[] = [
     { ownerId: userId, spaceId: null },
@@ -559,7 +560,7 @@ export async function listRecentFiles(userId: string, limit = 50) {
       file: { include: { space: { select: { name: true } } } },
     },
     orderBy: { accessedAt: "desc" },
-    take: Math.min(100, Math.max(1, limit)),
+    take: Math.min(RECENT_FILES_LIMIT, Math.max(1, limit)),
   });
 
   const starred = await favoriteSets(
@@ -580,6 +581,33 @@ export async function touchFileAccess(userId: string, fileId: string): Promise<v
     where: { userId_fileId: { userId, fileId } },
     create: { userId, fileId },
     update: { accessedAt: new Date() },
+  });
+
+  try {
+    await pruneFileAccess(userId);
+  } catch (error) {
+    console.error("[files] 清理最近访问记录失败", error);
+  }
+}
+
+/** 仅保留每个用户最近访问的 RECENT_FILES_LIMIT 条记录。 */
+async function pruneFileAccess(userId: string): Promise<void> {
+  const cutoff = await prisma.fileAccess.findFirst({
+    where: { userId },
+    orderBy: [{ accessedAt: "desc" }, { id: "desc" }],
+    skip: RECENT_FILES_LIMIT - 1,
+    select: { accessedAt: true, id: true },
+  });
+  if (!cutoff) return;
+
+  await prisma.fileAccess.deleteMany({
+    where: {
+      userId,
+      OR: [
+        { accessedAt: { lt: cutoff.accessedAt } },
+        { accessedAt: cutoff.accessedAt, id: { lt: cutoff.id } },
+      ],
+    },
   });
 }
 

@@ -8,6 +8,7 @@ import { PreviewModal } from "./preview-modal";
 import { Button, EmptyState, Skeleton, Badge } from "@/components/ui";
 import { Tooltip } from "@/components/ui/tooltip";
 import { api } from "@/lib/api";
+import { RECENT_FILES_LIMIT } from "@/lib/constants";
 import { formatBytes, formatDate } from "@/lib/format";
 import type { FileView } from "@/lib/types";
 
@@ -29,7 +30,9 @@ export function RecentView() {
     <div className="mx-auto max-w-6xl space-y-4 p-4 lg:p-6">
       <div>
         <h2 className="text-lg font-semibold text-foreground">最近访问</h2>
-        <p className="mt-0.5 text-sm text-muted">预览或下载过的文件会按时间倒序显示。</p>
+        <p className="mt-0.5 text-sm text-muted">
+          预览或下载过的文件会按时间倒序显示，最多展示最近 {RECENT_FILES_LIMIT} 条。
+        </p>
       </div>
 
       {isLoading ? (
