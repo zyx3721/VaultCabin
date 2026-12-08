@@ -218,6 +218,8 @@ export type AdminSpace = {
   memberCount: number;
   folderCount: number;
   fileCount: number;
+  quotaBytes: number;
+  usedBytes: number;
   createdAt: string;
 };
 
@@ -279,6 +281,8 @@ export type SpaceView = {
   name: string;
   role: "owner" | "admin" | "editor" | "viewer";
   ownerId: string;
+  quotaBytes: number;
+  usedBytes: number;
 };
 
 export type SpacesResponse = {

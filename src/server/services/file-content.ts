@@ -6,7 +6,7 @@ import { isEditableFile } from "@/lib/format";
 import { readBlobBuffer, writeBlobBuffer } from "@/server/storage/local";
 import { formatBytes, releaseBlobReference } from "./blobs";
 import { getAccessibleFile, getUserDisplayName } from "./files";
-import { reserveUserQuota } from "./quota";
+import { reserveStorageQuota } from "./quota";
 import { pruneFileVersions } from "./versions";
 
 export const MAX_EDITABLE_BYTES = 5 * 1024 * 1024;
@@ -56,9 +56,7 @@ export async function saveFileBuffer(input: {
   const modifierName = await getUserDisplayName(input.userId);
 
   if (input.data.length > input.maxBytes) {
-    throw Errors.tooLarge(
-      `文件内容超过 ${formatBytes(input.maxBytes)}，无法在线保存`,
-    );
+    throw Errors.tooLarge(`文件内容超过 ${formatBytes(input.maxBytes)}，无法在线保存`);
   }
 
   if (input.expectedVersion !== undefined && file.currentVersion !== input.expectedVersion) {
@@ -98,7 +96,11 @@ export async function saveFileBuffer(input: {
       if (owner.status !== "active") throw Errors.forbidden("文件所有者账号已被禁用");
 
       // 旧内容会保留为版本继续占用配额，因此新内容必须按全量大小计入。
-      await reserveUserQuota(tx, owner.id, input.data.length);
+      await reserveStorageQuota(
+        tx,
+        { userId: owner.id, spaceId: latest.spaceId },
+        input.data.length,
+      );
 
       let blob = await tx.blob.findUnique({ where: { sha256 } });
       if (blob) {
@@ -139,7 +141,10 @@ export async function saveFileBuffer(input: {
         },
       });
 
-      const prunedBlobIds = await pruneFileVersions(tx, latest.id, owner.id);
+      const prunedBlobIds = await pruneFileVersions(tx, latest.id, {
+        userId: latest.ownerId,
+        spaceId: latest.spaceId,
+      });
       return { file: next, prunedBlobIds };
     });
 

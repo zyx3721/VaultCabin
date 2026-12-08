@@ -3,14 +3,9 @@ import { audit } from "@/server/audit";
 import { Errors } from "@/server/http/errors";
 import { TRASH_RETENTION_DAYS } from "@/server/config/retention";
 import { releaseBlobReference } from "./blobs";
-import { releaseUserQuota } from "./quota";
+import { releaseStorageQuota } from "./quota";
 import { uniqueItemName } from "./files";
-import {
-  assertScopeWrite,
-  getSpaceRole,
-  isSpaceWriteRole,
-  type AccessScope,
-} from "./spaces";
+import { assertScopeWrite, getSpaceRole, isSpaceWriteRole, type AccessScope } from "./spaces";
 
 export type TrashItem = {
   kind: "folder" | "file";
@@ -25,9 +20,7 @@ export type TrashItem = {
 };
 
 function scopeWhere(scope: AccessScope): { ownerId?: string; spaceId?: string | null } {
-  return scope.spaceId
-    ? { spaceId: scope.spaceId }
-    : { ownerId: scope.userId, spaceId: null };
+  return scope.spaceId ? { spaceId: scope.spaceId } : { ownerId: scope.userId, spaceId: null };
 }
 
 async function resolveResourceScope(
@@ -313,7 +306,7 @@ export async function purgeFile(userId: string, fileId: string) {
 
   await prisma.$transaction(async (tx) => {
     await tx.file.delete({ where: { id: file.id } });
-    await releaseUserQuota(tx, file.ownerId, totalSize);
+    await releaseStorageQuota(tx, scope, totalSize);
   });
 
   await releaseBlobReference(file.blobId);
@@ -326,7 +319,12 @@ export async function purgeFile(userId: string, fileId: string) {
     action: "trash.purge",
     resourceType: "file",
     resourceId: file.id,
-    metadata: { name: file.name, size: totalSize, versions: versions.length, spaceId: scope.spaceId },
+    metadata: {
+      name: file.name,
+      size: totalSize,
+      versions: versions.length,
+      spaceId: scope.spaceId,
+    },
   });
 }
 
@@ -356,25 +354,20 @@ export async function purgeFolder(userId: string, folderId: string) {
     where: { ...scopeWhere(scope), folderId: { in: folderIds } },
     select: {
       id: true,
-      ownerId: true,
       size: true,
       blobId: true,
       versions: { select: { blobId: true, size: true } },
     },
   });
 
-  const usageByOwner = new Map<string, number>();
-  for (const file of files) {
-    const size =
-      file.size + file.versions.reduce((inner, version) => inner + version.size, 0);
-    usageByOwner.set(file.ownerId, (usageByOwner.get(file.ownerId) ?? 0) + size);
-  }
-  const totalSize = [...usageByOwner.values()].reduce((sum, size) => sum + size, 0);
+  const totalSize = files.reduce(
+    (sum, file) =>
+      sum + file.size + file.versions.reduce((inner, version) => inner + version.size, 0),
+    0,
+  );
 
   await prisma.$transaction(async (tx) => {
-    for (const [ownerId, size] of usageByOwner) {
-      await releaseUserQuota(tx, ownerId, size);
-    }
+    await releaseStorageQuota(tx, scope, totalSize);
     await tx.folder.delete({ where: { id: folder.id } });
   });
 
@@ -433,14 +426,14 @@ export async function batchTrashAction(
   return { done, failed };
 }
 
-export async function emptyTrash(scope: AccessScope) {  assertScopeWrite(scope);
+export async function emptyTrash(scope: AccessScope) {
+  assertScopeWrite(scope);
 
   const [deletedFiles, deletedFolders] = await Promise.all([
     prisma.file.findMany({
       where: { ...scopeWhere(scope), deletedAt: { not: null } },
       select: {
         id: true,
-        ownerId: true,
         size: true,
         blobId: true,
         versions: { select: { blobId: true, size: true } },
@@ -452,22 +445,18 @@ export async function emptyTrash(scope: AccessScope) {  assertScopeWrite(scope);
     }),
   ]);
 
-  const usageByOwner = new Map<string, number>();
-  for (const file of deletedFiles) {
-    const size =
-      file.size + file.versions.reduce((inner, version) => inner + version.size, 0);
-    usageByOwner.set(file.ownerId, (usageByOwner.get(file.ownerId) ?? 0) + size);
-  }
-  const totalSize = [...usageByOwner.values()].reduce((sum, size) => sum + size, 0);
+  const totalSize = deletedFiles.reduce(
+    (sum, file) =>
+      sum + file.size + file.versions.reduce((inner, version) => inner + version.size, 0),
+    0,
+  );
   const blobIds = deletedFiles.flatMap((file) => [
     file.blobId,
     ...file.versions.map((version) => version.blobId),
   ]);
 
   await prisma.$transaction(async (tx) => {
-    for (const [ownerId, size] of usageByOwner) {
-      await releaseUserQuota(tx, ownerId, size);
-    }
+    await releaseStorageQuota(tx, scope, totalSize);
     await tx.file.deleteMany({
       where: { ...scopeWhere(scope), deletedAt: { not: null } },
     });

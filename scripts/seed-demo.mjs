@@ -209,6 +209,7 @@ function text(value) {
 }
 
 let usedBytes = 0;
+const spaceUsedBytes = new Map();
 
 async function ensureBlob(buffer) {
   const sha256 = createHash("sha256").update(buffer).digest("hex");
@@ -284,7 +285,11 @@ async function createFile({
     total += versionBlob.size;
   }
 
-  usedBytes += total;
+  if (spaceId) {
+    spaceUsedBytes.set(spaceId, (spaceUsedBytes.get(spaceId) ?? 0) + total);
+  } else {
+    usedBytes += total;
+  }
   return file;
 }
 
@@ -311,7 +316,7 @@ async function createFolder({
 
 async function createSpace({ name, ownerId, members, createdAt }) {
   const space = await prisma.space.create({
-    data: { name, ownerId, createdAt, updatedAt: createdAt },
+    data: { name, ownerId, quotaBytes: 100 * GB, createdAt, updatedAt: createdAt },
   });
   await prisma.spaceMember.createMany({
     data: members.map((member) => ({
@@ -1196,6 +1201,9 @@ async function main() {
     createdAt: daysAgo(8),
   });
 
+  for (const [spaceId, total] of spaceUsedBytes) {
+    await prisma.space.update({ where: { id: spaceId }, data: { usedBytes: total } });
+  }
   await prisma.user.update({ where: { id: demo.id }, data: { usedBytes } });
 
   await prisma.favorite.createMany({

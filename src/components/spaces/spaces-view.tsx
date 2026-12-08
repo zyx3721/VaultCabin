@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, LogOut, Pencil, Plus, Trash2, Users } from "lucide-react";
+import { ArrowRight, LogOut, Pencil, Trash2, Users } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import useSWR from "swr";
@@ -9,6 +9,8 @@ import { ErrorState } from "@/components/ui/error-state";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useToast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
+import { cn } from "@/lib/cn";
+import { formatBytes, quotaPercent } from "@/lib/format";
 import { isSpaceManageRole, SPACE_ROLE_LABEL } from "@/lib/spaces";
 import type { SpaceView } from "@/lib/types";
 import { MembersDialog } from "./members-dialog";
@@ -22,9 +24,6 @@ export function SpacesView() {
   );
   const spaces = data?.spaces ?? [];
 
-  const [createOpen, setCreateOpen] = useState(false);
-  const [createName, setCreateName] = useState("");
-  const [creating, setCreating] = useState(false);
   const [renameTarget, setRenameTarget] = useState<SpaceView | null>(null);
   const [renameName, setRenameName] = useState("");
   const [renaming, setRenaming] = useState(false);
@@ -34,26 +33,6 @@ export function SpacesView() {
   const [deleting, setDeleting] = useState(false);
   const [leaveTarget, setLeaveTarget] = useState<SpaceView | null>(null);
   const [leaving, setLeaving] = useState(false);
-
-  const createSpace = async () => {
-    const name = createName.trim();
-    if (!name) {
-      toast.error("请输入空间名称");
-      return;
-    }
-    setCreating(true);
-    try {
-      const space = await api.post<SpaceView>("/api/spaces", { name });
-      toast.success(`空间「${space.name}」已创建`);
-      setCreateOpen(false);
-      setCreateName("");
-      await mutate();
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "创建失败");
-    } finally {
-      setCreating(false);
-    }
-  };
 
   const renameSpace = async () => {
     if (!renameTarget) return;
@@ -108,18 +87,12 @@ export function SpacesView() {
   };
 
   return (
-    <div className="mx-auto max-w-5xl space-y-4 p-4 lg:p-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-semibold text-foreground">团队空间</h2>
-          <p className="mt-0.5 text-sm text-muted">
-            创建共享空间并邀请成员，按角色控制读写与成员管理权限。
-          </p>
-        </div>
-        <Button variant="primary" size="sm" onClick={() => setCreateOpen(true)}>
-          <Plus className="size-4" />
-          新建空间
-        </Button>
+    <div className="mx-auto max-w-6xl space-y-4 p-4 lg:p-6">
+      <div>
+        <h2 className="text-lg font-semibold text-foreground">团队空间</h2>
+        <p className="mt-0.5 text-sm text-muted">
+          团队空间由管理员创建并分配容量；你可以进入空间协作，或管理自己负责的空间成员。
+        </p>
       </div>
 
       {isLoading ? (
@@ -135,19 +108,14 @@ export function SpacesView() {
           <EmptyState
             icon={<Users className="size-6" />}
             title="还没有团队空间"
-            description="创建一个空间，邀请同事一起协作管理文件"
-            action={
-              <Button variant="primary" size="sm" onClick={() => setCreateOpen(true)}>
-                <Plus className="size-4" />
-                新建空间
-              </Button>
-            }
+            description="团队空间由管理员创建并分配容量，请联系管理员开通"
           />
         </div>
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {spaces.map((space) => {
             const canManage = isSpaceManageRole(space.role);
+            const usedPercent = quotaPercent(space.usedBytes, space.quotaBytes);
             return (
               <div
                 key={space.id}
@@ -183,7 +151,25 @@ export function SpacesView() {
                   </div>
                 </div>
 
-                <div className="mt-4 flex flex-wrap items-center gap-2">
+                <div className="mt-3">
+                  <div className="flex items-center justify-between gap-2 text-xs text-muted">
+                    <span>空间容量</span>
+                    <span className="tabular-nums">
+                      {formatBytes(space.usedBytes)} / {formatBytes(space.quotaBytes)}
+                    </span>
+                  </div>
+                  <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface-muted">
+                    <div
+                      className={cn(
+                        "h-full rounded-full transition-[width]",
+                        usedPercent >= 90 ? "bg-danger" : "bg-primary",
+                      )}
+                      style={{ width: `${usedPercent}%` }}
+                    />
+                  </div>
+                </div>
+
+                <div className="mt-3 flex flex-wrap items-center gap-2">
                   <Button
                     variant="primary"
                     size="sm"
@@ -226,46 +212,6 @@ export function SpacesView() {
           })}
         </div>
       )}
-
-      <Modal
-        open={createOpen}
-        onClose={() => setCreateOpen(false)}
-        title="新建团队空间"
-        footer={
-          <>
-            <Button variant="secondary" onClick={() => setCreateOpen(false)}>
-              取消
-            </Button>
-            <Button
-              variant="primary"
-              type="submit"
-              form="create-space-form"
-              loading={creating}
-              disabled={!createName.trim()}
-            >
-              创建
-            </Button>
-          </>
-        }
-      >
-        <form
-          id="create-space-form"
-          noValidate
-          onSubmit={(event) => {
-            event.preventDefault();
-            void createSpace();
-          }}
-        >
-          <Input
-            label="空间名称"
-            placeholder="例如：研发部共享资料"
-            value={createName}
-            maxLength={60}
-            onChange={(event) => setCreateName(event.target.value)}
-            autoFocus
-          />
-        </form>
-      </Modal>
 
       <Modal
         open={Boolean(renameTarget)}
@@ -321,9 +267,7 @@ export function SpacesView() {
           </>
         }
       >
-        <p className="text-sm text-foreground">
-          确定要退出「{leaveTarget?.name}」吗？
-        </p>
+        <p className="text-sm text-foreground">确定要退出「{leaveTarget?.name}」吗？</p>
         <p className="mt-2 text-xs text-muted">
           退出后你将失去该空间的访问权限，在本空间创建的分享会同步失效；空间内文件不会被删除。
         </p>

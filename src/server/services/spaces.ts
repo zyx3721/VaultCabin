@@ -4,7 +4,6 @@ import { Errors } from "@/server/http/errors";
 import { SPACE_ROLE_LABEL } from "@/lib/spaces";
 import { releaseBlobReference } from "./blobs";
 import { createNotification } from "./notifications";
-import { releaseUserQuota } from "./quota";
 import { cleanupUpload } from "@/server/storage/local";
 
 export type SpaceRole = "owner" | "admin" | "editor" | "viewer";
@@ -26,10 +25,7 @@ export function isSpaceManageRole(role: SpaceRole): boolean {
   return MANAGE_ROLES.includes(role);
 }
 
-export async function resolveScope(
-  userId: string,
-  spaceId?: string | null,
-): Promise<AccessScope> {
+export async function resolveScope(userId: string, spaceId?: string | null): Promise<AccessScope> {
   if (!spaceId) {
     return { userId, spaceId: null, role: "owner" };
   }
@@ -63,7 +59,14 @@ export async function getUserSpaces(userId: string) {
 
   const merged = new Map<
     string,
-    { id: string; name: string; role: SpaceRole; ownerId: string }
+    {
+      id: string;
+      name: string;
+      role: SpaceRole;
+      ownerId: string;
+      quotaBytes: number;
+      usedBytes: number;
+    }
   >();
 
   for (const space of owned) {
@@ -72,14 +75,19 @@ export async function getUserSpaces(userId: string) {
       name: space.name,
       role: "owner",
       ownerId: space.ownerId,
+      quotaBytes: space.quotaBytes,
+      usedBytes: space.usedBytes,
     });
   }
   for (const membership of memberships) {
     merged.set(membership.space.id, {
       id: membership.space.id,
       name: membership.space.name,
-      role: membership.role === "admin" || membership.role === "editor" ? membership.role : "viewer",
+      role:
+        membership.role === "admin" || membership.role === "editor" ? membership.role : "viewer",
       ownerId: membership.space.ownerId,
+      quotaBytes: membership.space.quotaBytes,
+      usedBytes: membership.space.usedBytes,
     });
   }
 
@@ -128,10 +136,7 @@ export async function setDefaultSpace(userId: string, spaceId: string | null) {
   return { defaultSpaceId: spaceId };
 }
 
-export async function getSpaceRole(
-  userId: string,
-  spaceId: string,
-): Promise<SpaceRole | null> {
+export async function getSpaceRole(userId: string, spaceId: string): Promise<SpaceRole | null> {
   const space = await prisma.space.findUnique({
     where: { id: spaceId },
     select: { ownerId: true },
@@ -150,26 +155,6 @@ export async function getSpaceOrThrow(spaceId: string) {
   const space = await prisma.space.findUnique({ where: { id: spaceId } });
   if (!space) throw Errors.notFound("空间不存在");
   return space;
-}
-
-export async function createSpace(userId: string, name: string) {
-  const trimmed = name.trim();
-  if (!trimmed) throw Errors.invalid("空间名称不能为空");
-  if (trimmed.length > 60) throw Errors.invalid("空间名称不能超过 60 个字符");
-
-  const space = await prisma.space.create({
-    data: { name: trimmed, ownerId: userId },
-  });
-
-  await audit({
-    userId,
-    action: "space.create",
-    resourceType: "space",
-    resourceId: space.id,
-    metadata: { name: space.name },
-  });
-
-  return { id: space.id, name: space.name, role: "owner" as const, ownerId: space.ownerId };
 }
 
 export async function renameSpace(userId: string, spaceId: string, name: string) {
@@ -217,19 +202,17 @@ export async function deleteSpace(
     where: { spaceId },
     select: {
       id: true,
-      ownerId: true,
       size: true,
       blobId: true,
       versions: { select: { blobId: true, size: true } },
     },
   });
 
-  const usageByOwner = new Map<string, number>();
-  for (const file of files) {
-    const size = file.size + file.versions.reduce((sum, version) => sum + version.size, 0);
-    usageByOwner.set(file.ownerId, (usageByOwner.get(file.ownerId) ?? 0) + size);
-  }
-  const totalSize = [...usageByOwner.values()].reduce((sum, size) => sum + size, 0);
+  const totalSize = files.reduce(
+    (sum, file) =>
+      sum + file.size + file.versions.reduce((inner, version) => inner + version.size, 0),
+    0,
+  );
   const blobIds = files.flatMap((file) => [
     file.blobId,
     ...file.versions.map((version) => version.blobId),
@@ -240,9 +223,6 @@ export async function deleteSpace(
   });
 
   await prisma.$transaction(async (tx) => {
-    for (const [ownerId, size] of usageByOwner) {
-      await releaseUserQuota(tx, ownerId, size);
-    }
     await tx.uploadSession.deleteMany({ where: { spaceId } });
     await tx.space.delete({ where: { id: spaceId } });
   });
@@ -357,12 +337,7 @@ export async function listSpaceMembers(
   };
 }
 
-export async function addSpaceMember(
-  userId: string,
-  spaceId: string,
-  email: string,
-  role: string,
-) {
+export async function addSpaceMember(userId: string, spaceId: string, email: string, role: string) {
   const scope = await resolveScope(userId, spaceId);
   assertScopeManage(scope);
 
@@ -487,11 +462,7 @@ export async function leaveSpace(userId: string, spaceId: string): Promise<void>
   });
 }
 
-export async function removeSpaceMember(
-  userId: string,
-  spaceId: string,
-  memberId: string,
-) {
+export async function removeSpaceMember(userId: string, spaceId: string, memberId: string) {
   const scope = await resolveScope(userId, spaceId);
   assertScopeManage(scope);
 

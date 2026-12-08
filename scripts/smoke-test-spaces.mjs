@@ -87,7 +87,7 @@ function expectStatus(label, result, status) {
 }
 
 // 1. 管理员登录并创建测试成员与空间
-await login(ADMIN_EMAIL, ADMIN_PASSWORD);
+const admin = await login(ADMIN_EMAIL, ADMIN_PASSWORD);
 const member = await request("/api/admin/users", {
   method: "POST",
   body: {
@@ -101,9 +101,9 @@ const member = await request("/api/admin/users", {
 const memberId = member.payload.data.id;
 record("创建测试用户", Boolean(memberId), MEMBER_EMAIL);
 
-const created = await request("/api/spaces", {
+const created = await request("/api/admin/spaces", {
   method: "POST",
-  body: { name: SPACE_NAME },
+  body: { name: SPACE_NAME, ownerId: admin.id, quotaBytes: 10 * 1024 * 1024 * 1024 },
 });
 const spaceId = created.payload.data.id;
 record("创建团队空间", Boolean(spaceId), SPACE_NAME);
@@ -251,11 +251,7 @@ record("管理员重命名空间成功", renamed.payload.data.name === `${SPACE_
 // 8. 移除成员后失去访问权限
 await request(`/api/spaces/${spaceId}/members/${membershipId}`, { method: "DELETE" });
 await login(MEMBER_EMAIL, MEMBER_PASSWORD);
-const removedAccess = await request(
-  `/api/files?folderId=&spaceId=${spaceId}`,
-  undefined,
-  false,
-);
+const removedAccess = await request(`/api/files?folderId=&spaceId=${spaceId}`, undefined, false);
 expectStatus("被移除成员访问空间被拒绝", removedAccess, 403);
 
 // 保留只读成员供 UI 验证；输出追踪 ID 供清理

@@ -47,6 +47,7 @@ export const ACTION_LABELS: Record<string, string> = {
   "space.rename": "重命名团队空间",
   "space.delete": "删除团队空间",
   "space.transfer": "转让团队空间",
+  "space.quota.update": "调整空间配额",
   "space.member.add": "邀请空间成员",
   "space.member.update": "调整成员角色",
   "space.member.remove": "移除空间成员",

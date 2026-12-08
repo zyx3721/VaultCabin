@@ -1,7 +1,7 @@
 import { prisma } from "@/server/db/client";
 import { audit } from "@/server/audit";
 import { Errors } from "@/server/http/errors";
-import { reserveUserQuota } from "./quota";
+import { reserveStorageQuota } from "./quota";
 import { getFolderOrThrow, scopeWhere, uniqueItemName } from "./files";
 import { assertScopeWrite, type AccessScope } from "./spaces";
 
@@ -69,11 +69,7 @@ async function copyFile(scope: AccessScope, fileId: string, targetFolderId: stri
   });
 }
 
-async function copyFolder(
-  scope: AccessScope,
-  folderId: string,
-  targetParentId: string | null,
-) {
+async function copyFolder(scope: AccessScope, folderId: string, targetParentId: string | null) {
   const folder = await prisma.folder.findFirst({
     where: { ...scopeWhere(scope), id: folderId, deletedAt: null },
     select: { id: true, name: true },
@@ -172,7 +168,7 @@ async function copyFileRecord(
     const user = await tx.user.findUnique({ where: { id: scope.userId } });
     if (!user) throw Errors.notFound("用户不存在");
     if (user.status !== "active") throw Errors.forbidden("账号已被禁用");
-    await reserveUserQuota(tx, user.id, file.size);
+    await reserveStorageQuota(tx, { userId: user.id, spaceId: scope.spaceId }, file.size);
 
     await tx.blob.update({
       where: { id: file.blobId },

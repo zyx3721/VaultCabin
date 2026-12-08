@@ -1,13 +1,9 @@
 import { prisma } from "@/server/db/client";
 import { audit } from "@/server/audit";
 import { Errors } from "@/server/http/errors";
-import {
-  assembleChunks,
-  cleanupUpload,
-  deleteBlobFile,
-  writeChunk,
-} from "@/server/storage/local";
-import { attachBlobToNewFile, assertQuota, formatBytes } from "./blobs";
+import { assembleChunks, cleanupUpload, deleteBlobFile, writeChunk } from "@/server/storage/local";
+import { attachBlobToNewFile, formatBytes } from "./blobs";
+import { assertStorageQuota } from "./quota";
 import { getFileOrThrow, getFolderOrThrow, normalizeName, uniqueItemName } from "./files";
 import { assertScopeWrite, resolveScope, type AccessScope } from "./spaces";
 import { attachNewVersion } from "./versions";
@@ -84,11 +80,11 @@ export async function initUpload(scope: AccessScope, input: InitUploadInput) {
   const folderId = input.folderId ?? null;
   if (folderId) await getFolderOrThrow(scope, folderId);
   const replaceFileId = input.replaceFileId ?? null;
-  const replaceFile = replaceFileId ? await getFileOrThrow(scope, replaceFileId) : null;
+  if (replaceFileId) await getFileOrThrow(scope, replaceFileId);
 
   const name = normalizeName(input.name);
-  // 新版本沿用文件所有者配额，与版本删除/回滚的记账口径保持一致。
-  await assertQuota(replaceFile?.ownerId ?? scope.userId, input.size);
+  // 新版本沿用文件所在作用域的配额，个人空间与团队空间分别记账。
+  await assertStorageQuota(scope, input.size);
 
   // 秒传：仅当用户已引用过该物理内容时直接建立逻辑文件；否则仍须上传校验。
   const existingBlob = await prisma.blob.findUnique({ where: { sha256: input.sha256 } });
@@ -155,7 +151,7 @@ export async function initUpload(scope: AccessScope, input: InitUploadInput) {
   await cleanupExpiredUploadSessions();
 
   const reusable = await prisma.uploadSession.findFirst({
-      where: {
+    where: {
       ownerId: scope.userId,
       spaceId: scope.spaceId,
       sha256: input.sha256,
@@ -231,12 +227,7 @@ export async function getUploadSession(userId: string, uploadId: string) {
   };
 }
 
-export async function receiveChunk(
-  userId: string,
-  uploadId: string,
-  index: number,
-  data: Buffer,
-) {
+export async function receiveChunk(userId: string, uploadId: string, index: number, data: Buffer) {
   const session = await prisma.uploadSession.findFirst({
     where: { id: uploadId, ownerId: userId, status: "uploading" },
   });
@@ -312,13 +303,9 @@ export async function completeUpload(userId: string, uploadId: string) {
     throw Errors.invalid(`分片尚未传完：${received.length}/${session.totalChunks}`);
   }
 
-  await assertQuota(userId, session.fileSize);
+  await assertStorageQuota(scope, session.fileSize);
 
-  const { storageKey, size } = await assembleChunks(
-    uploadId,
-    session.totalChunks,
-    session.sha256,
-  );
+  const { storageKey, size } = await assembleChunks(uploadId, session.totalChunks, session.sha256);
   if (size !== session.fileSize) {
     throw Errors.invalid("文件大小校验失败，请重新上传");
   }

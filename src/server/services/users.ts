@@ -204,7 +204,7 @@ export async function updateUser(actorId: string, userId: string, input: UpdateU
  * 删除用户：
  * - 拥有团队空间的用户必须先转让或删除空间；
  * - 个人空间文件逻辑删除并释放 Blob 引用（清理物理文件）；
- * - 在其他团队空间创建的文件/文件夹保留，归属转移给空间拥有者并同步用量；
+ * - 在其他团队空间创建的文件/文件夹保留，归属转移给空间拥有者（空间配额不变）；
  * - 分享、收藏、通知、成员关系随用户级联删除，审计日志保留。
  */
 export async function deleteUser(actorId: string, userId: string) {
@@ -230,19 +230,17 @@ export async function deleteUser(actorId: string, userId: string) {
 
   const spaceFiles = await prisma.file.findMany({
     where: { ownerId: userId, spaceId: { not: null } },
-    select: { id: true, spaceId: true, size: true, space: { select: { ownerId: true } } },
+    select: { id: true, spaceId: true, space: { select: { ownerId: true } } },
   });
   const spaceFolders = await prisma.folder.findMany({
     where: { ownerId: userId, spaceId: { not: null } },
     select: { id: true, spaceId: true, space: { select: { ownerId: true } } },
   });
 
-  const transferUsage = new Map<string, number>();
   const filesByOwner = new Map<string, string[]>();
   for (const file of spaceFiles) {
     const ownerId = file.space?.ownerId;
     if (!ownerId) continue;
-    transferUsage.set(ownerId, (transferUsage.get(ownerId) ?? 0) + file.size);
     filesByOwner.set(ownerId, [...(filesByOwner.get(ownerId) ?? []), file.id]);
   }
   const foldersByOwner = new Map<string, string[]>();
@@ -267,12 +265,6 @@ export async function deleteUser(actorId: string, userId: string) {
     }
     for (const [ownerId, folderIds] of foldersByOwner) {
       await tx.folder.updateMany({ where: { id: { in: folderIds } }, data: { ownerId } });
-    }
-    for (const [ownerId, size] of transferUsage) {
-      await tx.user.update({
-        where: { id: ownerId },
-        data: { usedBytes: { increment: size } },
-      });
     }
 
     await tx.folder.deleteMany({ where: { ownerId: userId, spaceId: null } });

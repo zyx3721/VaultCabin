@@ -1,6 +1,10 @@
 import { prisma } from "@/server/db/client";
 import { audit } from "@/server/audit";
 import { Errors } from "@/server/http/errors";
+import { formatBytes } from "@/lib/format";
+
+const GB = 1024 ** 3;
+const MIN_SPACE_QUOTA = 1 * GB;
 
 export async function listAdminSpaces(options?: {
   page?: number;
@@ -44,6 +48,8 @@ export async function listAdminSpaces(options?: {
       memberCount: space._count.members,
       folderCount: space._count.folders,
       fileCount: space._count.files,
+      quotaBytes: space.quotaBytes,
+      usedBytes: space.usedBytes,
       createdAt: space.createdAt.toISOString(),
     })),
     total,
@@ -52,11 +58,91 @@ export async function listAdminSpaces(options?: {
   };
 }
 
-export async function transferSpace(
+function normalizeQuota(value: number): number {
+  if (!Number.isFinite(value)) throw Errors.invalid("空间配额不合法");
+  const quota = Math.floor(value);
+  if (quota < MIN_SPACE_QUOTA) {
+    throw Errors.invalid(`空间配额不能低于 ${formatBytes(MIN_SPACE_QUOTA)}`);
+  }
+  return quota;
+}
+
+export async function createAdminSpace(
   adminId: string,
-  spaceId: string,
-  targetUserId: string,
+  input: { name: string; ownerId: string; quotaBytes: number },
 ) {
+  const name = input.name.trim();
+  if (!name) throw Errors.invalid("空间名称不能为空");
+  if (name.length > 60) throw Errors.invalid("空间名称不能超过 60 个字符");
+  const quotaBytes = normalizeQuota(input.quotaBytes);
+
+  const owner = await prisma.user.findUnique({
+    where: { id: input.ownerId },
+    select: { id: true, name: true, status: true },
+  });
+  if (!owner) throw Errors.notFound("空间拥有者不存在");
+  if (owner.status !== "active") throw Errors.invalid("空间拥有者账号已被禁用");
+
+  const space = await prisma.space.create({
+    data: { name, ownerId: owner.id, quotaBytes },
+  });
+
+  await audit({
+    userId: adminId,
+    action: "space.create",
+    resourceType: "space",
+    resourceId: space.id,
+    metadata: { name: space.name, ownerId: owner.id, quotaBytes, adminCreated: true },
+  });
+
+  return {
+    id: space.id,
+    name: space.name,
+    ownerId: space.ownerId,
+    quotaBytes: space.quotaBytes,
+    usedBytes: space.usedBytes,
+    ownerName: owner.name,
+  };
+}
+
+export async function updateSpaceQuota(adminId: string, spaceId: string, value: number) {
+  const quotaBytes = normalizeQuota(value);
+  const space = await prisma.space.findUnique({
+    where: { id: spaceId },
+    select: { id: true, name: true, quotaBytes: true, usedBytes: true },
+  });
+  if (!space) throw Errors.notFound("空间不存在");
+  if (quotaBytes < space.usedBytes) {
+    throw Errors.invalid(`配额不能低于已用空间 ${formatBytes(space.usedBytes)}`);
+  }
+
+  const updated = await prisma.space.update({
+    where: { id: spaceId },
+    data: { quotaBytes },
+  });
+
+  await audit({
+    userId: adminId,
+    action: "space.quota.update",
+    resourceType: "space",
+    resourceId: spaceId,
+    metadata: {
+      name: space.name,
+      oldQuotaBytes: space.quotaBytes,
+      newQuotaBytes: updated.quotaBytes,
+      usedBytes: space.usedBytes,
+    },
+  });
+
+  return {
+    id: updated.id,
+    name: updated.name,
+    quotaBytes: updated.quotaBytes,
+    usedBytes: updated.usedBytes,
+  };
+}
+
+export async function transferSpace(adminId: string, spaceId: string, targetUserId: string) {
   const space = await prisma.space.findUnique({
     where: { id: spaceId },
     select: { id: true, name: true, ownerId: true },
