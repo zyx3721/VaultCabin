@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import useSWR from "swr";
 import { ACTION_LABELS, AUDIT_ACTIONS } from "./audit-labels";
 import { Button, EmptyState, Skeleton } from "@/components/ui";
+import { ErrorState } from "@/components/ui/error-state";
 import {
   DateRangePicker,
   EMPTY_DATE_TIME_RANGE,
@@ -33,7 +34,7 @@ export function AdminAudit() {
     auditParams.set("to", new Date(`${range.endDate}T${endTime}:59.999`).toISOString());
   }
   const auditKey = `/api/admin/audit?${auditParams.toString()}`;
-  const { data: auditData, isLoading: auditLoading } = useSWR<{
+  const { data: auditData, isLoading: auditLoading, error: auditError, mutate: mutateAudit } = useSWR<{
     total: number;
     page: number;
     pageSize: number;
@@ -120,6 +121,10 @@ export function AdminAudit() {
             {Array.from({ length: 5 }).map((_, index) => (
               <Skeleton key={index} className="h-10 w-full" />
             ))}
+          </div>
+        ) : auditError ? (
+          <div className="p-4">
+            <ErrorState onRetry={() => void mutateAudit()} />
           </div>
         ) : auditRows.length === 0 ? (
           <EmptyState

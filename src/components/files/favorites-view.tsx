@@ -8,6 +8,7 @@ import { FileIcon } from "./file-icon";
 import { FileThumb } from "./file-thumb";
 import { PreviewModal } from "./preview-modal";
 import { Button, EmptyState, Skeleton, Badge } from "@/components/ui";
+import { ErrorState } from "@/components/ui/error-state";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useToast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
@@ -18,7 +19,7 @@ export function FavoritesView() {
   const toast = useToast();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { data, isLoading, mutate } = useSWR<{ items: FavoriteItem[] }>(
+  const { data, isLoading, error, mutate } = useSWR<{ items: FavoriteItem[] }>(
     "/api/favorites",
     api.get,
   );
@@ -84,6 +85,8 @@ export function FavoritesView() {
             <Skeleton key={index} className="h-14 w-full" />
           ))}
         </div>
+      ) : error ? (
+        <ErrorState onRetry={() => void mutate()} />
       ) : items.length === 0 ? (
         <div className="rounded-xl border border-border bg-surface">
           <EmptyState

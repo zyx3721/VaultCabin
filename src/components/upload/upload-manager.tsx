@@ -4,11 +4,13 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
 import { api } from "@/lib/api";
+import { loadUploadTasks, saveUploadTasks, type StoredUploadTask } from "@/lib/upload-store";
 import { uploadFile } from "@/lib/upload";
 import { UploadPanel } from "./upload-panel";
 
@@ -61,13 +63,16 @@ type UploadApi = {
 };
 
 const UploadContext = createContext<UploadApi | null>(null);
+const MAX_CONCURRENT_UPLOADS = 2;
 
 export function UploadProvider({ children }: { children: React.ReactNode }) {
   const [tasks, setTasks] = useState<UploadTask[]>([]);
   const [panelOpen, setPanelOpen] = useState(false);
+  const [restored, setRestored] = useState(false);
   const tasksRef = useRef<UploadTask[]>([]);
   const controllers = useRef(new Map<string, AbortController>());
-  const running = useRef(false);
+  const activeStarts = useRef(new Set<string>());
+  const restoredRef = useRef(false);
 
   const commit = useCallback((next: UploadTask[]) => {
     tasksRef.current = next;
@@ -100,8 +105,8 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
           signal: controller.signal,
           onHashProgress: (ratio) =>
             updateTask(id, { progress: Math.min(10, Math.round(ratio * 10)) }),
-          onInit: (init) =>
-            updateTask(id, { uploadId: init.uploadId, sha256: task.sha256 }),
+          onHashComplete: (hash) => updateTask(id, { sha256: hash }),
+          onInit: (init) => updateTask(id, { uploadId: init.uploadId }),
           onProgress: ({ uploadedBytes, speed }) => {
             const ratio = task.file.size === 0 ? 1 : uploadedBytes / task.file.size;
             updateTask(id, {
@@ -145,19 +150,97 @@ export function UploadProvider({ children }: { children: React.ReactNode }) {
     [updateTask],
   );
 
-  const runQueue = useCallback(async () => {
-    if (running.current) return;
-    running.current = true;
-    try {
-      for (;;) {
-        const next = tasksRef.current.find((task) => task.status === "waiting");
-        if (!next) break;
-        await runTask(next.id);
-      }
-    } finally {
-      running.current = false;
+  const runQueue = useCallback(() => {
+    while (activeStarts.current.size < MAX_CONCURRENT_UPLOADS) {
+      const next = tasksRef.current.find(
+        (task) => task.status === "waiting" && !activeStarts.current.has(task.id),
+      );
+      if (!next) break;
+      activeStarts.current.add(next.id);
+      void runTask(next.id).finally(() => {
+        activeStarts.current.delete(next.id);
+      });
     }
   }, [runTask]);
+
+  useEffect(() => {
+    runQueue();
+  }, [runQueue, tasks]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void loadUploadTasks()
+      .then((stored) => {
+        if (cancelled || restoredRef.current) return;
+        restoredRef.current = true;
+        const restorable = stored.filter((task) => task?.file instanceof File);
+        if (restorable.length > 0) {
+          const restoredTasks: UploadTask[] = restorable.map((task) => ({
+            id: task.id,
+            file: task.file,
+            folderId: task.folderId,
+            replaceFileId: task.replaceFileId,
+            spaceId: task.spaceId,
+            status: task.status === "error" ? "error" : "paused",
+            progress: task.progress,
+            uploadedBytes: task.uploadedBytes,
+            speed: 0,
+            error: task.error,
+            instant: task.instant,
+            sha256: task.sha256,
+            uploadId: task.uploadId,
+          }));
+          commit([...tasksRef.current, ...restoredTasks]);
+          setPanelOpen(true);
+        }
+        setRestored(true);
+      })
+      .catch((error) => {
+        console.error("[upload] 恢复上传队列失败", error);
+        if (!cancelled) setRestored(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [commit]);
+
+  useEffect(() => {
+    if (!restored) return;
+    const timer = window.setTimeout(() => {
+      const persistable: StoredUploadTask[] = tasks
+        .filter((task) => !["done", "canceled"].includes(task.status))
+        .map((task) => ({
+          id: task.id,
+          file: task.file,
+          folderId: task.folderId,
+          replaceFileId: task.replaceFileId ?? null,
+          spaceId: task.spaceId ?? null,
+          status: task.status,
+          progress: task.progress,
+          uploadedBytes: task.uploadedBytes,
+          speed: task.speed,
+          error: task.error,
+          instant: task.instant,
+          sha256: task.sha256,
+          uploadId: task.uploadId,
+        }));
+      void saveUploadTasks(persistable);
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [restored, tasks]);
+
+  useEffect(() => {
+    const hasActive = tasks.some((task) =>
+      ["waiting", "hashing", "uploading"].includes(task.status),
+    );
+    if (!hasActive) return;
+    const handler = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handler);
+    return () => window.removeEventListener("beforeunload", handler);
+  }, [tasks]);
 
   const addFilesToTargets = useCallback(
     (targets: UploadTarget[]) => {

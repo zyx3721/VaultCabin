@@ -47,6 +47,9 @@ export function LoginForm({ methods }: { methods: PublicAuthMethods }) {
   const [wecomSubmitting, setWecomSubmitting] = useState(() =>
     Boolean(searchParams.get("ticket")),
   );
+  const nextPath = searchParams.get("next");
+  const redirectTarget =
+    nextPath && nextPath.startsWith("/") && !nextPath.startsWith("//") ? nextPath : "/";
 
   const showMethodPicker = methods.ldap.enabled || methods.wecom.enabled;
   const externalMethods: LoginMethod[] = [
@@ -136,7 +139,7 @@ export function LoginForm({ methods }: { methods: PublicAuthMethods }) {
         password,
         method: method === "ldap" ? "ldap" : "local",
       });
-      router.push("/");
+      router.push(redirectTarget);
       router.refresh();
     } catch (submitError) {
       setError(submitError instanceof Error ? submitError.message : "登录失败，请稍后重试");

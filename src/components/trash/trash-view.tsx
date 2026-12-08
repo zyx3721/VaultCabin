@@ -2,6 +2,7 @@
 
 import { FileIcon } from "@/components/files/file-icon";
 import { Badge, Button, EmptyState, Modal, Skeleton } from "@/components/ui";
+import { ErrorState } from "@/components/ui/error-state";
 import { SelectMenu } from "@/components/ui/select-menu";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useToast } from "@/components/ui/toast";
@@ -23,7 +24,7 @@ export function TrashView() {
   const trashKey = spaceId
     ? `/api/trash?spaceId=${encodeURIComponent(spaceId)}`
     : "/api/trash";
-  const { data, isLoading, mutate } = useSWR<{ items: TrashItem[] }>(trashKey, api.get);
+  const { data, isLoading, error, mutate } = useSWR<{ items: TrashItem[] }>(trashKey, api.get);
   const [confirmPurge, setConfirmPurge] = useState<TrashItem | null>(null);
   const [confirmEmpty, setConfirmEmpty] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -134,6 +135,8 @@ export function TrashView() {
             <Skeleton key={index} className="h-14 w-full" />
           ))}
         </div>
+      ) : error ? (
+        <ErrorState onRetry={() => void mutate()} />
       ) : items.length === 0 ? (
         <div className="rounded-xl border border-border bg-surface">
           <EmptyState

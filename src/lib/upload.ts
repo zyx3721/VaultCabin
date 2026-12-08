@@ -42,6 +42,7 @@ export type UploadFileParams = {
   spaceId?: string | null;
   signal: AbortSignal;
   onHashProgress?: (ratio: number) => void;
+  onHashComplete?: (sha256: string) => void;
   onInit?: (init: UploadInitResponse) => void;
   onProgress?: (event: UploadProgressEvent) => void;
 };
@@ -60,6 +61,7 @@ export type UploadFileResult = {
 export async function uploadFile(params: UploadFileParams): Promise<UploadFileResult> {
   const { file, folderId, signal } = params;
   const sha256 = params.sha256 ?? (await computeSha256(file, params.onHashProgress));
+  if (!params.sha256) params.onHashComplete?.(sha256);
 
   if (signal.aborted) throw new DOMException("上传已取消", "AbortError");
 

@@ -32,6 +32,7 @@ import { PreviewModal } from "./preview-modal";
 import { ShareDialog } from "./share-dialog";
 import { VersionDialog } from "./version-dialog";
 import { Badge, Button, EmptyState, IconButton, Input, Modal, Skeleton } from "@/components/ui";
+import { ErrorState } from "@/components/ui/error-state";
 import { SelectMenu } from "@/components/ui/select-menu";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useToast } from "@/components/ui/toast";
@@ -250,11 +251,13 @@ export function FileBrowser() {
   const {
     data: listData,
     isLoading: listLoading,
+    error: listError,
     mutate: mutateList,
   } = useSWR<ListResponse>(listKey, api.get);
   const {
     data: searchData,
     isLoading: searchLoading,
+    error: searchError,
     mutate: mutateSearch,
   } = useSWR<SearchResponse>(searchKey, api.get);
 
@@ -278,6 +281,7 @@ export function FileBrowser() {
   const totalFiles = isSearching ? files.length : (listData?.totalFiles ?? files.length);
   const breadcrumb = isSearching ? [] : (listData?.breadcrumb ?? []);
   const isLoading = !spaceReady || (isSearching ? searchLoading : listLoading);
+  const loadError = isSearching ? searchError : listError;
   const items = useMemo(() => [...folders, ...files], [folders, files]);
   const selectedItems = useMemo(
     () => items.filter((item) => selected.has(item.id)),
@@ -1080,6 +1084,12 @@ export function FileBrowser() {
               <Skeleton key={index} className="h-12 w-full" />
             ))}
           </div>
+        ) : loadError ? (
+          <ErrorState
+            title="文件列表加载失败"
+            description={loadError instanceof Error ? loadError.message : "请检查网络后重试"}
+            onRetry={() => void (isSearching ? mutateSearch() : mutateList())}
+          />
         ) : items.length === 0 ? (
           <div className="rounded-xl border border-border bg-surface">
             {isSearching ? (

@@ -5,6 +5,7 @@ import { useState } from "react";
 import useSWR from "swr";
 import { UserDialog } from "./user-dialog";
 import { Badge, Button, EmptyState, Modal, Skeleton } from "@/components/ui";
+import { ErrorState } from "@/components/ui/error-state";
 import { useToast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
 import { formatBytes, formatDate, quotaPercent } from "@/lib/format";
@@ -17,6 +18,7 @@ export function AdminUsers() {
   const {
     data,
     isLoading,
+    error,
     mutate,
   } = useSWR<{ users: AdminUser[] }>("/api/admin/users", api.get);
   const [dialog, setDialog] = useState<DialogState>(null);
@@ -65,6 +67,10 @@ export function AdminUsers() {
             {Array.from({ length: 4 }).map((_, index) => (
               <Skeleton key={index} className="h-12 w-full" />
             ))}
+          </div>
+        ) : error ? (
+          <div className="p-4">
+            <ErrorState onRetry={() => void mutate()} />
           </div>
         ) : users.length === 0 ? (
           <EmptyState

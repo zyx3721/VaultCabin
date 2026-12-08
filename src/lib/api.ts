@@ -9,6 +9,13 @@ export class ApiError extends Error {
   }
 }
 
+function redirectToLogin(): void {
+  if (typeof window === "undefined") return;
+  if (window.location.pathname === "/login") return;
+  const next = `${window.location.pathname}${window.location.search}`;
+  window.location.replace(`/login?next=${encodeURIComponent(next)}`);
+}
+
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
   if (init?.body !== undefined && !(init.body instanceof Blob) && !headers.has("Content-Type")) {
@@ -23,8 +30,12 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 
   const payload = await response.json().catch(() => null);
   if (!response.ok || !payload?.ok) {
+    const code = payload?.error?.code ?? "REQUEST_FAILED";
+    if (response.status === 401 && code === "UNAUTHENTICATED") {
+      redirectToLogin();
+    }
     throw new ApiError(
-      payload?.error?.code ?? "REQUEST_FAILED",
+      code,
       payload?.error?.message ?? `请求失败（${response.status}）`,
       response.status,
     );

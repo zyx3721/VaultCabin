@@ -4,6 +4,7 @@ import { FolderKanban, Trash2, UserRoundCog } from "lucide-react";
 import { useState } from "react";
 import useSWR from "swr";
 import { Button, EmptyState, Modal, Select, Skeleton } from "@/components/ui";
+import { ErrorState } from "@/components/ui/error-state";
 import { useToast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
 import { formatDate } from "@/lib/format";
@@ -11,7 +12,7 @@ import type { AdminSpace, AdminUser } from "@/lib/types";
 
 export function AdminSpaces() {
   const toast = useToast();
-  const { data, isLoading, mutate } = useSWR<{ spaces: AdminSpace[] }>(
+  const { data, isLoading, error, mutate } = useSWR<{ spaces: AdminSpace[] }>(
     "/api/admin/spaces",
     api.get,
   );
@@ -85,6 +86,10 @@ export function AdminSpaces() {
             {Array.from({ length: 4 }).map((_, index) => (
               <Skeleton key={index} className="h-12 w-full" />
             ))}
+          </div>
+        ) : error ? (
+          <div className="p-4">
+            <ErrorState onRetry={() => void mutate()} />
           </div>
         ) : spaces.length === 0 ? (
           <EmptyState

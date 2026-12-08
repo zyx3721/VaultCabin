@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import useSWR from "swr";
 import { Badge, Button, EmptyState, IconButton, Input, Modal, Skeleton } from "@/components/ui";
+import { ErrorState } from "@/components/ui/error-state";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useToast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
@@ -15,7 +16,10 @@ import { MembersDialog } from "./members-dialog";
 export function SpacesView() {
   const toast = useToast();
   const router = useRouter();
-  const { data, isLoading, mutate } = useSWR<{ spaces: SpaceView[] }>("/api/spaces", api.get);
+  const { data, isLoading, error, mutate } = useSWR<{ spaces: SpaceView[] }>(
+    "/api/spaces",
+    api.get,
+  );
   const spaces = data?.spaces ?? [];
 
   const [createOpen, setCreateOpen] = useState(false);
@@ -107,6 +111,8 @@ export function SpacesView() {
             <Skeleton key={index} className="h-36 w-full" />
           ))}
         </div>
+      ) : error ? (
+        <ErrorState onRetry={() => void mutate()} />
       ) : spaces.length === 0 ? (
         <div className="rounded-xl border border-border bg-surface">
           <EmptyState

@@ -6,6 +6,7 @@ import useSWR from "swr";
 import { FileThumb } from "./file-thumb";
 import { PreviewModal } from "./preview-modal";
 import { Button, EmptyState, Skeleton, Badge } from "@/components/ui";
+import { ErrorState } from "@/components/ui/error-state";
 import { Tooltip } from "@/components/ui/tooltip";
 import { api } from "@/lib/api";
 import { RECENT_FILES_LIMIT } from "@/lib/constants";
@@ -13,7 +14,10 @@ import { formatBytes, formatDate } from "@/lib/format";
 import type { FileView } from "@/lib/types";
 
 export function RecentView() {
-  const { data, isLoading } = useSWR<{ items: FileView[] }>("/api/files/recent", api.get);
+  const { data, isLoading, error, mutate } = useSWR<{ items: FileView[] }>(
+    "/api/files/recent",
+    api.get,
+  );
   const [preview, setPreview] = useState<FileView | null>(null);
   const items = data?.items ?? [];
 
@@ -41,6 +45,8 @@ export function RecentView() {
             <Skeleton key={index} className="h-14 w-full" />
           ))}
         </div>
+      ) : error ? (
+        <ErrorState onRetry={() => void mutate()} />
       ) : items.length === 0 ? (
         <div className="rounded-xl border border-border bg-surface">
           <EmptyState

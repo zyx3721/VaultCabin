@@ -16,12 +16,30 @@ import Link from "next/link";
 import { useId, useState } from "react";
 import useSWR from "swr";
 import { Skeleton } from "@/components/ui";
+import { ErrorState } from "@/components/ui/error-state";
 import { api } from "@/lib/api";
 import { formatBytes } from "@/lib/format";
 import type { Overview } from "@/lib/types";
 
 export function AdminOverview() {
-  const { data: overview, isLoading } = useSWR<Overview>("/api/admin/overview", api.get);
+  const { data: overview, isLoading, error, mutate } = useSWR<Overview>(
+    "/api/admin/overview",
+    api.get,
+  );
+
+  if (error) {
+    return (
+      <div className="mx-auto max-w-6xl space-y-6 p-4 lg:p-6">
+        <div>
+          <h2 className="text-lg font-semibold text-foreground">管理后台</h2>
+          <p className="mt-0.5 text-sm text-muted">
+            系统概览、用户与配额、操作审计和认证方式配置。
+          </p>
+        </div>
+        <ErrorState onRetry={() => void mutate()} />
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 p-4 lg:p-6">

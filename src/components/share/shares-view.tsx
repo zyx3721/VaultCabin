@@ -4,6 +4,7 @@ import { Copy, Link2, Share2, Trash2, Users } from "lucide-react";
 import { useEffect, useState } from "react";
 import useSWR from "swr";
 import { Badge, Button, EmptyState, Modal, Skeleton } from "@/components/ui";
+import { ErrorState } from "@/components/ui/error-state";
 import { SelectMenu } from "@/components/ui/select-menu";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useToast } from "@/components/ui/toast";
@@ -42,6 +43,7 @@ export function SharesView() {
   const {
     data: mineData,
     isLoading: mineLoading,
+    error: mineError,
     mutate: mutateMine,
   } = useSWR<{ shares: ShareView[] }>("/api/shares", api.get);
 
@@ -181,6 +183,12 @@ export function SharesView() {
         <div className="rounded-xl border border-danger/30 bg-danger-soft px-4 py-3 text-sm text-danger">
           {spaceError instanceof Error ? spaceError.message : "加载团队空间分享失败"}
         </div>
+      ) : activeTab === "mine" && mineError ? (
+        <ErrorState
+          title="分享列表加载失败"
+          description={mineError instanceof Error ? mineError.message : "请稍后重试"}
+          onRetry={() => void mutateMine()}
+        />
       ) : isLoading ? (
         <div className="space-y-2">
           {Array.from({ length: 4 }).map((_, index) => (
