@@ -447,7 +447,7 @@ Except for public sharing and login endpoints, APIs require a session cookie. Ma
 - `/api/files/*`, `/api/folders/*` — files, folders, versions, preview, download, text editing
 - `/api/uploads/*` — chunked upload init, chunks, complete and cancel
 - `/api/share/*`, `/api/shares/*` — public sharing and share management
-- `/api/spaces/*` — team spaces and members (`DELETE /api/spaces/:id` is owner-only and permanently removes the space content)
+- `/api/spaces/*` — team spaces and members (`GET /api/spaces/:id/members/candidates?query=` suggests registered users while inviting members; `DELETE /api/spaces/:id` is owner-only and permanently removes the space content)
 - `/api/trash/*` — trash
 - `/api/admin/*` — users, audit, authentication settings, overview
 - `/api/onlyoffice/*` — OnlyOffice config, source file fetch and save callback

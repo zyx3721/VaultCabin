@@ -206,6 +206,46 @@ export async function deleteSpace(
   return { id: space.id, name: space.name };
 }
 
+/**
+ * 邀请成员时按邮箱或姓名联想已注册用户。
+ * 仅空间管理者可用，并排除空间拥有者与现有成员。
+ */
+export async function searchSpaceMemberCandidates(
+  userId: string,
+  spaceId: string,
+  query: string,
+  limit = 8,
+) {
+  const scope = await resolveScope(userId, spaceId);
+  assertScopeManage(scope);
+
+  const keyword = query.trim();
+  if (!keyword) return [];
+
+  const [space, members] = await Promise.all([
+    getSpaceOrThrow(spaceId),
+    prisma.spaceMember.findMany({
+      where: { spaceId },
+      select: { userId: true },
+    }),
+  ]);
+  const excludedUserIds = [space.ownerId, ...members.map((member) => member.userId)];
+
+  return prisma.user.findMany({
+    where: {
+      status: "active",
+      id: { notIn: excludedUserIds },
+      OR: [
+        { email: { contains: keyword, mode: "insensitive" } },
+        { name: { contains: keyword, mode: "insensitive" } },
+      ],
+    },
+    select: { id: true, email: true, name: true },
+    orderBy: [{ email: "asc" }],
+    take: Math.min(20, Math.max(1, limit)),
+  });
+}
+
 export async function listSpaceMembers(userId: string, spaceId: string) {
   const scope = await resolveScope(userId, spaceId);
   const space = await getSpaceOrThrow(spaceId);

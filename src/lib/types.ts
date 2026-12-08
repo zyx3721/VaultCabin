@@ -275,6 +275,12 @@ export type SpaceMemberView = {
   role: string;
 };
 
+export type SpaceMemberCandidateView = {
+  id: string;
+  email: string;
+  name: string;
+};
+
 export type NotificationItem = {
   id: string;
   type: string;

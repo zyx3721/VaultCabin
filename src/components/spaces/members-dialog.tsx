@@ -1,7 +1,7 @@
 "use client";
 
 import { Trash2, UserPlus, Users } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import useSWR from "swr";
 import {
   Badge,
@@ -13,13 +13,18 @@ import {
 import { SelectMenu } from "@/components/ui/select-menu";
 import { useToast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
+import { cn } from "@/lib/cn";
 import {
   isSpaceManageRole,
   SPACE_MEMBER_ROLE_OPTIONS,
   SPACE_ROLE_LABEL,
   type SpaceRole,
 } from "@/lib/spaces";
-import type { SpaceMemberView, SpaceView } from "@/lib/types";
+import type {
+  SpaceMemberCandidateView,
+  SpaceMemberView,
+  SpaceView,
+} from "@/lib/types";
 
 type MembersResponse = {
   myRole: SpaceRole;
@@ -46,10 +51,66 @@ export function MembersDialog({
   const [pendingRemove, setPendingRemove] = useState<string | null>(null);
   const [removing, setRemoving] = useState(false);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [candidateOpen, setCandidateOpen] = useState(false);
+  const [activeCandidate, setActiveCandidate] = useState(-1);
+  const [searchTerm, setSearchTerm] = useState("");
+  const suggestionRef = useRef<HTMLDivElement>(null);
 
   const myRole = data?.myRole ?? space.role;
   const canManage = isSpaceManageRole(myRole);
   const members = data?.members ?? [];
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSearchTerm(email.trim()), 200);
+    return () => window.clearTimeout(timer);
+  }, [email]);
+
+  const { data: candidateData, isLoading: candidatesLoading } = useSWR<{
+    users: SpaceMemberCandidateView[];
+  }>(
+    canManage && searchTerm.length > 0
+      ? `/api/spaces/${space.id}/members/candidates?query=${encodeURIComponent(searchTerm)}`
+      : null,
+    api.get,
+  );
+  const candidates = candidateData?.users ?? [];
+  const showCandidates = canManage && candidateOpen && email.trim().length > 0;
+
+  useEffect(() => {
+    if (!candidateOpen) return;
+    const handler = (event: MouseEvent) => {
+      if (!suggestionRef.current?.contains(event.target as Node)) {
+        setCandidateOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, [candidateOpen]);
+
+  const selectCandidate = (candidate: SpaceMemberCandidateView) => {
+    setEmail(candidate.email);
+    setCandidateOpen(false);
+    setActiveCandidate(-1);
+  };
+
+  const handleEmailKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (!showCandidates) return;
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      setActiveCandidate((index) => Math.min(index + 1, candidates.length - 1));
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      setActiveCandidate((index) => Math.max(index - 1, 0));
+    } else if (event.key === "Enter") {
+      if (activeCandidate >= 0 && candidates[activeCandidate]) {
+        event.preventDefault();
+        selectCandidate(candidates[activeCandidate]);
+      }
+    } else if (event.key === "Escape") {
+      setCandidateOpen(false);
+      setActiveCandidate(-1);
+    }
+  };
 
   const invite = async () => {
     const address = email.trim();
@@ -63,6 +124,7 @@ export function MembersDialog({
       toast.success("成员已添加");
       setEmail("");
       setRole("viewer");
+      setCandidateOpen(false);
       await mutate();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "添加失败");
@@ -123,15 +185,91 @@ export function MembersDialog({
               void invite();
             }}
           >
-            <div className="min-w-0 flex-1">
+            <div className="relative min-w-0 flex-1" ref={suggestionRef}>
               <Input
+                id="space-member-email"
+                name="member-email"
                 label="邀请成员"
                 type="text"
                 inputMode="email"
-                placeholder="输入已注册用户的邮箱"
+                autoComplete="off"
+                placeholder="输入已注册用户的邮箱或姓名"
                 value={email}
-                onChange={(event) => setEmail(event.target.value)}
+                role="combobox"
+                aria-autocomplete="list"
+                aria-expanded={showCandidates}
+                aria-controls="space-member-candidates"
+                aria-activedescendant={
+                  activeCandidate >= 0 && candidates[activeCandidate]
+                    ? `space-member-candidate-${candidates[activeCandidate].id}`
+                    : undefined
+                }
+                onChange={(event) => {
+                  setEmail(event.target.value);
+                  setCandidateOpen(true);
+                  setActiveCandidate(-1);
+                }}
+                onFocus={() => {
+                  if (email.trim()) setCandidateOpen(true);
+                }}
+                onBlur={(event) => {
+                  if (
+                    !suggestionRef.current?.contains(
+                      event.relatedTarget as Node | null,
+                    )
+                  ) {
+                    setCandidateOpen(false);
+                  }
+                }}
+                onKeyDown={handleEmailKeyDown}
               />
+              {showCandidates ? (
+                <div className="absolute top-full z-30 mt-1 max-h-56 w-full overflow-y-auto rounded-lg border border-border bg-surface py-1 shadow-lg">
+                  {candidatesLoading ? (
+                    <p className="px-3 py-2 text-xs text-muted">正在搜索…</p>
+                  ) : candidates.length === 0 ? (
+                    <p className="px-3 py-2 text-xs text-muted">
+                      未找到匹配的已注册用户
+                    </p>
+                  ) : (
+                    <ul
+                      id="space-member-candidates"
+                      role="listbox"
+                      aria-label="匹配的已注册用户"
+                    >
+                      {candidates.map((candidate, index) => (
+                        <li
+                          key={candidate.id}
+                          id={`space-member-candidate-${candidate.id}`}
+                          role="option"
+                          aria-selected={index === activeCandidate}
+                          className={cn(
+                            "flex cursor-pointer items-center gap-2 px-3 py-2 transition-colors",
+                            index === activeCandidate
+                              ? "bg-primary-soft/70"
+                              : "hover:bg-surface-muted/70",
+                          )}
+                          onMouseEnter={() => setActiveCandidate(index)}
+                          onMouseDown={(event) => event.preventDefault()}
+                          onClick={() => selectCandidate(candidate)}
+                        >
+                          <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary-soft text-xs font-semibold text-primary">
+                            {candidate.name.slice(0, 1).toUpperCase()}
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-sm font-medium text-foreground">
+                              {candidate.name}
+                            </span>
+                            <span className="block truncate text-xs text-muted">
+                              {candidate.email}
+                            </span>
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              ) : null}
             </div>
             <SelectMenu
               ariaLabel="成员角色"
