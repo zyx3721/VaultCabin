@@ -112,18 +112,16 @@ export function WecomQrLogin({
     if (handledRef.current || !embed || embed.auth_mode !== "sso") return;
     const frame = iframeRef.current;
     if (!frame) return;
-    let location: Location;
     try {
-      location = frame.contentWindow?.location as Location;
+      const location = frame.contentWindow?.location;
+      if (!location || location.pathname !== embed.callback_path) return;
+      const ticket = new URLSearchParams(location.search).get("ticket");
+      if (!ticket) return;
+      handledRef.current = true;
+      onSuccessRef.current({ authMode: "sso", ticket });
     } catch {
       // 认证中心尚未回跳，跨域期间无法读取；回跳本应用后再次 onLoad。
-      return;
     }
-    if (!location || location.pathname !== embed.callback_path) return;
-    const ticket = new URLSearchParams(location.search).get("ticket");
-    if (!ticket) return;
-    handledRef.current = true;
-    onSuccessRef.current({ authMode: "sso", ticket });
   };
 
   if (error) {
