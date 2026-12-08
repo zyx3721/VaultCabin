@@ -298,7 +298,13 @@ export function TrashView() {
                         kind={item.kind}
                         className="size-5 shrink-0"
                       />
-                      <Tooltip content={item.name} className="min-w-0 max-w-full">
+                      <Tooltip
+                        content={item.name}
+                        multiline
+                        align="left"
+                        matchWidth
+                        className="min-w-0 w-full"
+                      >
                         <span className="truncate text-foreground">{item.name}</span>
                       </Tooltip>
                       <span className="truncate text-[11px] text-muted">

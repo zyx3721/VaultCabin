@@ -317,7 +317,13 @@ export function SharesView() {
                             className="size-5 shrink-0"
                           />
                           <div className="min-w-0">
-                            <Tooltip content={share.name} className="min-w-0 max-w-full">
+                            <Tooltip
+                              content={share.name}
+                              multiline
+                              align="left"
+                              matchWidth
+                              className="min-w-0 w-full"
+                            >
                               <p className="truncate text-foreground">{share.name}</p>
                             </Tooltip>
                             <p className="text-xs text-muted">

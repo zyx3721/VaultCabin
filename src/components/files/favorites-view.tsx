@@ -117,7 +117,13 @@ export function FavoritesView() {
                 {items.map((item) => (
                   <tr key={`${item.kind}-${item.id}`} className="hover:bg-surface-muted/50">
                     <td className="px-4 py-3">
-                      <Tooltip content={item.name} className="min-w-0 max-w-full">
+                      <Tooltip
+                        content={item.name}
+                        multiline
+                        align="left"
+                        matchWidth
+                        className="min-w-0 w-full"
+                      >
                         <button
                           type="button"
                           onClick={() => {

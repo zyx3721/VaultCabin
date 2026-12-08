@@ -1317,7 +1317,10 @@ export function FileBrowser() {
                   </button>
                   <Tooltip
                     content={isSearching ? (item.path ?? item.name) : item.name}
-                    className="w-full"
+                    multiline
+                    align="left"
+                    matchWidth
+                    className="min-w-0 w-full"
                   >
                     <button
                       type="button"
