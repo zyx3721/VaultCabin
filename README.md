@@ -460,12 +460,12 @@ PostgreSQL 是唯一结构来源，Prisma schema 位于 `prisma/schema.prisma`�
 | 分组 | 表 |
 | --- | --- |
 | 用户与认证 | `User`、`ExternalIdentity`、`AuthProviderConfig`、`PasswordResetToken` |
-| 文件与存储 | `File`、`Folder`、`Blob`、`FileVersion`、`UploadSession` |
+| 文件与存储 | `File`、`Folder`、`Blob`、`FileVersion`、`UploadSession`、`FileAccess` |
 | 团队空间 | `Space`、`SpaceMember` |
 | 分享与通知 | `Share`、`Notification` |
 | 审计与收藏 | `AuditLog`、`Favorite` |
 
-数据库结构通过初始化建表（`pnpm db:push` / `db-init`），本项目不维护增量迁移脚本；结构变更请清空数据库后重新初始化，操作前备份数据库与 `storage/`。
+数据库结构通过初始化建表（`pnpm db:push` / `db-init`），本项目不维护增量迁移脚本；已有数据库的升级 SQL 见 [Linux 部署指南](docs/Linux部署指南.md) 第 13 节，只有不兼容的结构变更才需要清空数据库后重新初始化，操作前备份数据库与 `storage/`。
 
 ## 常见问题
 

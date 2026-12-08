@@ -461,12 +461,12 @@ PostgreSQL is the single source of truth; the Prisma schema is at `prisma/schema
 | Domain | Tables |
 | --- | --- |
 | Users and auth | `User`, `ExternalIdentity`, `AuthProviderConfig`, `PasswordResetToken` |
-| Files and storage | `File`, `Folder`, `Blob`, `FileVersion`, `UploadSession` |
+| Files and storage | `File`, `Folder`, `Blob`, `FileVersion`, `UploadSession`, `FileAccess` |
 | Team spaces | `Space`, `SpaceMember` |
 | Sharing and notifications | `Share`, `Notification` |
 | Audit and favorites | `AuditLog`, `Favorite` |
 
-The schema is created by initialization (`pnpm db:push` / `db-init`); this project does not maintain incremental migrations. For schema changes, clear the database and re-initialize, and back up PostgreSQL and `storage/` first.
+The schema is created by initialization (`pnpm db:push` / `db-init`); this project does not maintain incremental migrations. Upgrade SQL for existing databases is listed in section 13 of the [Linux deployment guide](docs/Linux部署指南.md); only incompatible schema changes require clearing the database and re-initializing, so back up PostgreSQL and `storage/` first.
 
 ## FAQ
 

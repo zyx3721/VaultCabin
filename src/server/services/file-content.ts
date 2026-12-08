@@ -137,7 +137,6 @@ export async function saveFileBuffer(input: {
           size: input.data.length,
           sha256,
           currentVersion: { increment: 1 },
-          lastAccessedAt: new Date(),
         },
       });
 

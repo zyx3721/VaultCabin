@@ -106,7 +106,6 @@ export async function attachNewVersion(input: {
         sha256: input.sha256,
         mimeType: input.mimeType,
         currentVersion: { increment: 1 },
-        lastAccessedAt: new Date(),
       },
     });
 
@@ -155,7 +154,6 @@ export async function restoreFileVersion(
         size: version.size,
         sha256: version.sha256,
         currentVersion: { increment: 1 },
-        lastAccessedAt: new Date(),
       },
     });
   });

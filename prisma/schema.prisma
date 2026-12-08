@@ -34,6 +34,7 @@ model User {
   files             File[]
   shares            Share[]
   favorites         Favorite[]
+  fileAccesses      FileAccess[]
   notifications     Notification[]
   ownedSpaces       Space[]          @relation("SpaceOwner")
   defaultSpace      Space?           @relation("UserDefaultSpace", fields: [defaultSpaceId], references: [id], onDelete: SetNull)
@@ -167,6 +168,7 @@ model File {
   sha256              String
   deletedAt           DateTime?
   trashedFromFolderId String?
+  // 旧版全局访问时间；最近访问改为按用户记录在 FileAccess，保留字段以兼容既有数据库。
   lastAccessedAt      DateTime?
   currentVersion      Int       @default(1)
   createdAt           DateTime  @default(now())
@@ -179,6 +181,7 @@ model File {
   shares    Share[]
   favorites Favorite[]
   versions  FileVersion[]
+  accesses  FileAccess[]
 
   @@index([ownerId, folderId])
   @@index([ownerId, deletedAt])
@@ -188,6 +191,21 @@ model File {
   @@index([sha256])
 
   @@map("file")
+}
+
+model FileAccess {
+  id         String   @id @default(cuid())
+  userId     String
+  fileId     String
+  accessedAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  file File @relation(fields: [fileId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, fileId])
+  @@index([userId, accessedAt])
+
+  @@map("file_access")
 }
 
 model Blob {

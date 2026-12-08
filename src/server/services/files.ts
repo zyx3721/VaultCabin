@@ -546,29 +546,36 @@ export async function listRecentFiles(userId: string, limit = 50) {
     ...(spaceIds.length > 0 ? [{ spaceId: { in: spaceIds } }] : []),
   ];
 
-  const files = await prisma.file.findMany({
+  const rows = await prisma.fileAccess.findMany({
     where: {
-      deletedAt: null,
-      lastAccessedAt: { not: null },
-      OR: access,
+      userId,
+      file: { deletedAt: null, OR: access },
     },
-    include: { space: { select: { name: true } } },
-    orderBy: { lastAccessedAt: "desc" },
+    include: {
+      file: { include: { space: { select: { name: true } } } },
+    },
+    orderBy: { accessedAt: "desc" },
     take: Math.min(100, Math.max(1, limit)),
   });
 
-  const starred = await favoriteSets(userId, files.map((file) => file.id), []);
-  return files.map((file) => ({
+  const starred = await favoriteSets(
+    userId,
+    rows.map((row) => row.file.id),
+    [],
+  );
+  return rows.map(({ file, accessedAt }) => ({
     ...toFileView(file, starred.files.has(file.id)),
     spaceName: file.space?.name ?? null,
-    lastAccessedAt: file.lastAccessedAt?.toISOString() ?? null,
+    lastAccessedAt: accessedAt.toISOString(),
   }));
 }
 
+/** 按用户记录文件访问时间，团队空间内他人创建的文件同样计入。 */
 export async function touchFileAccess(userId: string, fileId: string): Promise<void> {
-  await prisma.file.updateMany({
-    where: { id: fileId, ownerId: userId },
-    data: { lastAccessedAt: new Date() },
+  await prisma.fileAccess.upsert({
+    where: { userId_fileId: { userId, fileId } },
+    create: { userId, fileId },
+    update: { accessedAt: new Date() },
   });
 }
 
