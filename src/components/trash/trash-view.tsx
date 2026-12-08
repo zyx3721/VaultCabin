@@ -75,6 +75,7 @@ export function TrashView() {
       await api.post("/api/trash/restore", { type: item.kind, id: item.id });
       toast.success(`「${item.name}」已恢复`);
       setSelected(new Set());
+      setPage(1);
       void mutate();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "恢复失败");
@@ -139,8 +140,8 @@ export function TrashView() {
       }
       setSelected(new Set());
       setConfirmBatchPurge(false);
+      setPage(1);
       if (action === "purge") {
-        setPage(1);
         window.dispatchEvent(new Event("vaultcabin:storage-changed"));
       }
       void mutate();
