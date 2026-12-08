@@ -272,7 +272,7 @@ export function LoginForm({ methods }: { methods: PublicAuthMethods }) {
             ) : null}
 
             {method === "wecom" ? (
-              <div className="mt-4">
+              <div>
                 <WecomQrLogin onSuccess={handleWecomLogin} />
                 {wecomSubmitting ? (
                   <p className="mt-3 text-center text-xs text-muted">扫码成功，正在登录…</p>
