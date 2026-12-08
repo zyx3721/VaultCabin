@@ -112,13 +112,25 @@ export async function updateSpaceQuota(adminId: string, spaceId: string, value: 
     select: { id: true, name: true, quotaBytes: true, usedBytes: true },
   });
   if (!space) throw Errors.notFound("空间不存在");
-  if (quotaBytes < space.usedBytes) {
-    throw Errors.invalid(`配额不能低于已用空间 ${formatBytes(space.usedBytes)}`);
+
+  const updatedCount = await prisma.$executeRaw`
+    UPDATE "space"
+    SET "quotaBytes" = CAST(${quotaBytes} AS double precision)
+    WHERE "id" = ${spaceId}
+      AND "usedBytes" <= CAST(${quotaBytes} AS double precision)
+  `;
+  if (updatedCount !== 1) {
+    const current = await prisma.space.findUnique({
+      where: { id: spaceId },
+      select: { usedBytes: true },
+    });
+    if (!current) throw Errors.notFound("空间不存在");
+    throw Errors.invalid(`配额不能低于已用空间 ${formatBytes(current.usedBytes)}`);
   }
 
-  const updated = await prisma.space.update({
+  const updated = await prisma.space.findUniqueOrThrow({
     where: { id: spaceId },
-    data: { quotaBytes },
+    select: { id: true, name: true, quotaBytes: true, usedBytes: true },
   });
 
   await audit({
@@ -130,7 +142,7 @@ export async function updateSpaceQuota(adminId: string, spaceId: string, value: 
       name: space.name,
       oldQuotaBytes: space.quotaBytes,
       newQuotaBytes: updated.quotaBytes,
-      usedBytes: space.usedBytes,
+      usedBytes: updated.usedBytes,
     },
   });
 

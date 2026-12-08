@@ -91,14 +91,16 @@ export async function saveFileBuffer(input: {
         throw Errors.conflict("文件内容已在其他窗口更新，请刷新后重新编辑");
       }
 
-      const owner = await tx.user.findUnique({ where: { id: latest.ownerId } });
-      if (!owner) throw Errors.notFound("文件所有者不存在");
-      if (owner.status !== "active") throw Errors.forbidden("文件所有者账号已被禁用");
+      if (!latest.spaceId) {
+        const owner = await tx.user.findUnique({ where: { id: latest.ownerId } });
+        if (!owner) throw Errors.notFound("文件所有者不存在");
+        if (owner.status !== "active") throw Errors.forbidden("文件所有者账号已被禁用");
+      }
 
       // 旧内容会保留为版本继续占用配额，因此新内容必须按全量大小计入。
       await reserveStorageQuota(
         tx,
-        { userId: owner.id, spaceId: latest.spaceId },
+        { userId: latest.ownerId, spaceId: latest.spaceId },
         input.data.length,
       );
 
