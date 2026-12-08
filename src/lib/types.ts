@@ -272,6 +272,11 @@ export type SpaceView = {
   ownerId: string;
 };
 
+export type SpacesResponse = {
+  spaces: SpaceView[];
+  defaultSpaceId: string | null;
+};
+
 export type SpaceMemberView = {
   id: string;
   userId: string;

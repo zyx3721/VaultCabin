@@ -26,6 +26,7 @@ model User {
   usedBytes    Float    @default(0)
   status       String   @default("active") // active | disabled
   tokenVersion Int      @default(0)
+  defaultSpaceId String?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
@@ -35,11 +36,14 @@ model User {
   favorites         Favorite[]
   notifications     Notification[]
   ownedSpaces       Space[]          @relation("SpaceOwner")
+  defaultSpace      Space?           @relation("UserDefaultSpace", fields: [defaultSpaceId], references: [id], onDelete: SetNull)
   spaceMemberships  SpaceMember[]
   uploadSessions    UploadSession[]
   auditLogs         AuditLog[]
   identities        ExternalIdentity[]
   passwordResetTokens PasswordResetToken[]
+
+  @@index([defaultSpaceId])
 
   @@map("users")
 }
@@ -96,6 +100,7 @@ model Space {
 
   owner   User          @relation("SpaceOwner", fields: [ownerId], references: [id], onDelete: Cascade)
   members SpaceMember[]
+  defaultForUsers User[] @relation("UserDefaultSpace")
   folders Folder[]
   files   File[]
 

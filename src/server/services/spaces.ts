@@ -84,6 +84,48 @@ export async function getUserSpaces(userId: string) {
   return [...merged.values()];
 }
 
+/**
+ * 空间列表与用户默认空间一起返回。
+ * 默认空间只在用户仍有访问权限时生效，避免成员被移除后仍被重定向到无权空间。
+ */
+export async function getSpacesOverview(userId: string) {
+  const [spaces, user] = await Promise.all([
+    getUserSpaces(userId),
+    prisma.user.findUnique({
+      where: { id: userId },
+      select: { defaultSpaceId: true },
+    }),
+  ]);
+  const stored = user?.defaultSpaceId ?? null;
+  return {
+    spaces,
+    defaultSpaceId: stored && spaces.some((space) => space.id === stored) ? stored : null,
+  };
+}
+
+/** 设置进入「我的文件」时的默认空间；传 null 表示回到个人空间。 */
+export async function setDefaultSpace(userId: string, spaceId: string | null) {
+  if (spaceId) {
+    const role = await getSpaceRole(userId, spaceId);
+    if (!role) throw Errors.forbidden("没有该空间的访问权限");
+  }
+
+  await prisma.user.update({
+    where: { id: userId },
+    data: { defaultSpaceId: spaceId },
+  });
+
+  await audit({
+    userId,
+    action: "space.default.update",
+    resourceType: "user",
+    resourceId: userId,
+    metadata: { spaceId },
+  });
+
+  return { defaultSpaceId: spaceId };
+}
+
 export async function getSpaceRole(
   userId: string,
   spaceId: string,
@@ -375,7 +417,13 @@ export async function removeSpaceMember(
   });
   if (!member) throw Errors.notFound("成员不存在");
 
-  await prisma.spaceMember.delete({ where: { id: member.id } });
+  await prisma.$transaction([
+    prisma.spaceMember.delete({ where: { id: member.id } }),
+    prisma.user.updateMany({
+      where: { id: member.userId, defaultSpaceId: spaceId },
+      data: { defaultSpaceId: null },
+    }),
+  ]);
 }
 
 /** 用户可访问的空间 ID（拥有的 + 加入的），用于最近访问/收藏过滤。 */

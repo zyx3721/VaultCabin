@@ -374,6 +374,7 @@ sudo systemctl start vaultcabin
 - Release 包不包含 pnpm、Prisma CLI 与 `prisma/schema.prisma`，不要直接执行 `pnpm db:push`。
 - `scripts/update-vaultcabin.sh` 只负责下载、替换应用与 `db-init` 包并重启，不执行数据库变更；更新完成后按 13.1 处理索引。
 - v1.1.0 仅新增分享查询索引，不影响功能，不执行也可以正常启动；如需同步索引，按 13.1 使用 `psql` 操作。
+- 包含「默认空间」功能的版本为 `users` 表新增 `defaultSpaceId` 字段，已有数据库需按 13.2 执行一次字段 SQL；不执行时设置默认空间会失败，其余功能不受影响。
 - 如果新版本包含不兼容的表或字段变更，才需要清空目标数据库后重新执行 `db-init`；本项目不维护增量迁移脚本。
 
 ### 13.1 v1.1.0 分享索引同步（可选）
@@ -433,6 +434,62 @@ docker compose -f deploy/docker-compose.yml exec db psql -U vaultcabin -d vaultc
 ```
 
 数据库用户名和库名按实际 `.env` 调整。
+
+### 13.2 默认空间字段同步
+
+包含「默认空间」功能的版本为 `users` 表新增 `defaultSpaceId` 字段和外键。`db-init` 只在首次建库时创建表结构，已有数据库需要手动执行一次本节 SQL；源码部署也可以直接执行 `pnpm db:push`。
+
+**1. 连接数据库**
+
+与 13.1 相同，复用 `/data/vaultcabin/app/.env`：
+
+```bash
+cd /data/vaultcabin/app
+set -a
+. ./.env
+set +a
+
+PGSSLMODE="${DB_SSLMODE:-prefer}" PGPASSWORD="$DB_PASSWORD" \
+  psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME"
+```
+
+**2. 执行字段 SQL**
+
+```sql
+ALTER TABLE "users" ADD COLUMN IF NOT EXISTS "defaultSpaceId" TEXT;
+
+CREATE INDEX IF NOT EXISTS "users_defaultSpaceId_idx" ON "users" ("defaultSpaceId");
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'users_defaultSpaceId_fkey'
+  ) THEN
+    ALTER TABLE "users"
+      ADD CONSTRAINT "users_defaultSpaceId_fkey"
+      FOREIGN KEY ("defaultSpaceId") REFERENCES "space"("id")
+      ON DELETE SET NULL ON UPDATE CASCADE;
+  END IF;
+END $$;
+```
+
+**3. 验证**
+
+```sql
+SELECT column_name FROM information_schema.columns
+WHERE table_schema = 'public' AND table_name = 'users' AND column_name = 'defaultSpaceId';
+
+SELECT conname FROM pg_constraint WHERE conname = 'users_defaultSpaceId_fkey';
+```
+
+两条查询应各返回 1 行。如果使用了自定义 schema，请把 `public` 替换为实际 schema。
+
+补充说明：
+
+- 字段允许为空，不需要回填数据；`NULL` 表示个人空间。
+- 外键使用 `ON DELETE SET NULL`，团队空间被删除后用户默认空间会自动回到个人空间。
+- 语句可重复执行；已有字段、索引或约束时不会重复创建。
+- 使用 Docker Compose 内置 PostgreSQL 时，可进入数据库容器执行相同 SQL。
 
 ## 14. Docker 部署（可选）
 

@@ -47,6 +47,11 @@ export async function transferSpace(
     // 新拥有者不需要保留成员记录，避免角色冲突。
     await tx.spaceMember.deleteMany({ where: { spaceId, userId: targetUserId } });
     await tx.space.update({ where: { id: spaceId }, data: { ownerId: targetUserId } });
+    // 原拥有者转让后失去空间访问权限，其默认空间需要同步清除。
+    await tx.user.updateMany({
+      where: { id: space.ownerId, defaultSpaceId: spaceId },
+      data: { defaultSpaceId: null },
+    });
   });
 
   await audit({

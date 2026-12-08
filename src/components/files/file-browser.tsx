@@ -31,7 +31,7 @@ import { OnlyOfficeEditor } from "./onlyoffice-editor";
 import { PreviewModal } from "./preview-modal";
 import { ShareDialog } from "./share-dialog";
 import { VersionDialog } from "./version-dialog";
-import { Badge, Button, EmptyState, Input, Modal, Skeleton } from "@/components/ui";
+import { Badge, Button, EmptyState, IconButton, Input, Modal, Skeleton } from "@/components/ui";
 import { SelectMenu } from "@/components/ui/select-menu";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useToast } from "@/components/ui/toast";
@@ -50,7 +50,7 @@ import type {
   SearchResponse,
   SortField,
   SortOrder,
-  SpaceView,
+  SpacesResponse,
 } from "@/lib/types";
 
 type ViewMode = "list" | "grid";
@@ -172,9 +172,11 @@ export function FileBrowser() {
 
   const folderId = searchParams.get("folder");
   const spaceId = searchParams.get("space");
-  const { data: spacesData } = useSWR<{ spaces: SpaceView[] }>("/api/spaces", api.get);
+  const { data: spacesData, mutate: mutateSpaces } = useSWR<SpacesResponse>("/api/spaces", api.get);
   const spaces = spacesData?.spaces ?? [];
+  const defaultSpaceId = spacesData?.defaultSpaceId ?? null;
   const currentSpace = spaceId ? spaces.find((space) => space.id === spaceId) : null;
+  const isDefaultSpace = Boolean(spaceId && defaultSpaceId === spaceId);
   const canWrite = !spaceId || (currentSpace ? isSpaceWriteRole(currentSpace.role) : false);
   const spaceQuery = spaceId ? `&spaceId=${encodeURIComponent(spaceId)}` : "";
   const viewMode = useSyncExternalStore(
@@ -196,6 +198,8 @@ export function FileBrowser() {
   } | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [dragging, setDragging] = useState(false);
+  const [suppressDefault, setSuppressDefault] = useState(false);
+  const [defaultSpaceSaving, setDefaultSpaceSaving] = useState(false);
 
   const [previewItem, setPreviewItem] = useState<FileView | null>(null);
   const [editItem, setEditItem] = useState<FileView | null>(null);
@@ -219,16 +223,29 @@ export function FileBrowser() {
   const [modalError, setModalError] = useState<string | null>(null);
 
   const isSearching = Boolean(debouncedQuery);
-  const listKey = isSearching
-    ? null
-    : `/api/files?folderId=${folderId ?? ""}&sort=${sort}&order=${order}${
-        typeFilter ? `&type=${typeFilter}` : ""
-      }${spaceQuery}`;
-  const searchKey = isSearching
-    ? `/api/files?q=${encodeURIComponent(debouncedQuery)}${
-        typeFilter ? `&type=${typeFilter}` : ""
-      }${spaceQuery}`
-    : null;
+  // 进入根路径且未指定空间时才应用默认空间；用户手动选择个人空间时抑制一次。
+  const pendingDefaultSpaceId =
+    spacesData && !spaceId && !suppressDefault && defaultSpaceId
+      ? spaces.some((space) => space.id === defaultSpaceId)
+        ? defaultSpaceId
+        : null
+      : null;
+  const spaceReady =
+    Boolean(spacesData) &&
+    pendingDefaultSpaceId === null &&
+    (spaceId ? spaces.some((space) => space.id === spaceId) : true);
+  const listKey =
+    !spaceReady || isSearching
+      ? null
+      : `/api/files?folderId=${folderId ?? ""}&sort=${sort}&order=${order}${
+          typeFilter ? `&type=${typeFilter}` : ""
+        }${spaceQuery}`;
+  const searchKey =
+    spaceReady && isSearching
+      ? `/api/files?q=${encodeURIComponent(debouncedQuery)}${
+          typeFilter ? `&type=${typeFilter}` : ""
+        }${spaceQuery}`
+      : null;
 
   const {
     data: listData,
@@ -260,7 +277,7 @@ export function FileBrowser() {
       : (listData?.hasMore ?? false);
   const totalFiles = isSearching ? files.length : (listData?.totalFiles ?? files.length);
   const breadcrumb = isSearching ? [] : (listData?.breadcrumb ?? []);
-  const isLoading = isSearching ? searchLoading : listLoading;
+  const isLoading = !spaceReady || (isSearching ? searchLoading : listLoading);
   const items = useMemo(() => [...folders, ...files], [folders, files]);
   const selectedItems = useMemo(
     () => items.filter((item) => selected.has(item.id)),
@@ -272,6 +289,20 @@ export function FileBrowser() {
     if (isSearching) void mutateSearch();
     else void mutateList();
   };
+
+  useEffect(() => {
+    if (!spacesData) return;
+    if (spaceId) {
+      if (!spacesData.spaces.some((space) => space.id === spaceId)) {
+        // 空间已删除或当前用户已失去访问权限，回到默认空间/个人空间。
+        router.replace("/");
+      }
+      return;
+    }
+    if (pendingDefaultSpaceId) {
+      router.replace(`/?space=${encodeURIComponent(pendingDefaultSpaceId)}`);
+    }
+  }, [router, spaceId, spacesData, pendingDefaultSpaceId]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedQuery(query.trim()), 280);
@@ -351,12 +382,29 @@ export function FileBrowser() {
 
   const changeSpace = (next: string) => {
     const id = next || null;
+    if (id === spaceId) return;
+    setSuppressDefault(!id);
     router.replace(folderUrl(null, id));
     setQuery("");
     setDebouncedQuery("");
     setSelected(new Set());
     setExtra(null);
     setContextMenu(null);
+  };
+
+  const toggleDefaultSpace = async () => {
+    if (!spaceId) return;
+    const next = isDefaultSpace ? null : spaceId;
+    setDefaultSpaceSaving(true);
+    try {
+      await api.patch("/api/spaces/default", { spaceId: next });
+      await mutateSpaces();
+      toast.success(next ? "已设为默认空间" : "已取消默认空间");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "设置默认空间失败");
+    } finally {
+      setDefaultSpaceSaving(false);
+    }
   };
 
   const changeSort = (next: SortField) => {
@@ -782,7 +830,18 @@ export function FileBrowser() {
             className="h-9 min-w-40"
           />
           {currentSpace ? (
-            <Badge tone="primary">{SPACE_ROLE_LABEL[currentSpace.role]}</Badge>
+            <>
+              <Badge tone="primary">{SPACE_ROLE_LABEL[currentSpace.role]}</Badge>
+              <IconButton
+                label={isDefaultSpace ? "取消默认空间" : "设为默认空间"}
+                aria-pressed={isDefaultSpace}
+                disabled={defaultSpaceSaving}
+                onClick={() => void toggleDefaultSpace()}
+                className={isDefaultSpace ? "text-primary" : undefined}
+              >
+                <Star className={cn("size-4", isDefaultSpace && "fill-current")} />
+              </IconButton>
+            </>
           ) : null}
         </div>
 

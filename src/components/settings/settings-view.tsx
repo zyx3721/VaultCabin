@@ -8,6 +8,7 @@ import {
   Monitor,
   Moon,
   QrCode,
+  Star,
   Sun,
   UserRound,
 } from "lucide-react";
@@ -15,12 +16,14 @@ import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import useSWR from "swr";
 import { Badge, Button, Input, PasswordInput, Skeleton } from "@/components/ui";
+import { SelectMenu } from "@/components/ui/select-menu";
 import { useTheme, type Theme } from "@/components/theme/theme-provider";
 import { useToast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { formatBytes, quotaPercent } from "@/lib/format";
-import type { PublicAuthMethods, SessionUser } from "@/lib/types";
+import { SPACE_ROLE_LABEL } from "@/lib/spaces";
+import type { PublicAuthMethods, SessionUser, SpacesResponse } from "@/lib/types";
 
 const THEME_OPTIONS: { value: Theme; label: string; icon: typeof Sun }[] = [
   { value: "light", label: "浅色", icon: Sun },
@@ -49,6 +52,11 @@ export function SettingsView() {
     "/api/auth/identities",
     api.get,
   );
+  const {
+    data: spacesData,
+    isLoading: spacesLoading,
+    mutate: mutateSpaces,
+  } = useSWR<SpacesResponse>("/api/spaces", api.get);
 
   const [nameOverride, setNameOverride] = useState<string | null>(null);
   const [nameSaving, setNameSaving] = useState(false);
@@ -73,6 +81,7 @@ export function SettingsView() {
     form?: string;
   }>({});
   const [passwordSaving, setPasswordSaving] = useState(false);
+  const [defaultSpaceSaving, setDefaultSpaceSaving] = useState(false);
 
   const name = nameOverride ?? data?.user.name ?? "";
   const email = emailOverride ?? data?.user.email ?? "";
@@ -102,6 +111,22 @@ export function SettingsView() {
       toast.error(error instanceof Error ? error.message : "更新失败");
     } finally {
       setNameSaving(false);
+    }
+  };
+
+  const saveDefaultSpace = async (value: string) => {
+    const next = value || null;
+    if (next === (spacesData?.defaultSpaceId ?? null)) return;
+
+    setDefaultSpaceSaving(true);
+    try {
+      await api.patch("/api/spaces/default", { spaceId: next });
+      await mutateSpaces();
+      toast.success(next ? "已设为默认空间" : "已恢复为个人空间");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "设置默认空间失败");
+    } finally {
+      setDefaultSpaceSaving(false);
     }
   };
 
@@ -396,6 +421,40 @@ export function SettingsView() {
           </div>
         </section>
       ) : null}
+
+      <section className="rounded-xl border border-border bg-surface p-5">
+        <div className="flex items-center gap-2">
+          <Star className="size-4 text-primary" />
+          <h2 className="text-sm font-semibold text-foreground">默认空间</h2>
+          {spacesData?.defaultSpaceId ? (
+            <Badge tone="primary">已启用</Badge>
+          ) : (
+            <Badge tone="neutral">个人空间</Badge>
+          )}
+        </div>
+        <p className="mt-1 text-xs text-muted">
+          进入「我的文件」时优先打开所选空间；选择「个人空间」表示不启用默认空间。
+          团队空间被删除或你不再是成员时，会自动回到个人空间。
+        </p>
+
+        <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center">
+          <SelectMenu
+            ariaLabel="默认空间"
+            value={spacesData?.defaultSpaceId ?? ""}
+            onChange={(value) => void saveDefaultSpace(value)}
+            disabled={spacesLoading || defaultSpaceSaving || !spacesData}
+            className="h-9 w-full sm:w-72"
+            options={[
+              { value: "", label: "个人空间" },
+              ...(spacesData?.spaces ?? []).map((space) => ({
+                value: space.id,
+                label: `${space.name}（${SPACE_ROLE_LABEL[space.role]}）`,
+              })),
+            ]}
+          />
+          {defaultSpaceSaving ? <span className="text-xs text-muted">保存中…</span> : null}
+        </div>
+      </section>
 
       <section className="rounded-xl border border-border bg-surface p-5">
         <div className="flex items-center gap-2">

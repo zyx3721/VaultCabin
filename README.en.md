@@ -114,7 +114,7 @@ User and quota management, team space management, 7-day share visit/download tre
 - **File management** — multi-level folders, rename, move, search, type filter, list/grid views, drag-and-drop upload, bulk operations, favorites and recent access.
 - **Large transfers** — 5 MB chunks, concurrent uploads, resume, SHA-256 instant upload and content-addressed deduplication.
 - **Version history** — uploads, text edits and OnlyOffice saves create new versions; versions can be restored.
-- **Team spaces** — create/rename spaces, invite members, owner/admin/editor/viewer roles, isolated files, shares and trash; invited users receive an in-app notification.
+- **Team spaces** — create/rename spaces, invite members, owner/admin/editor/viewer roles, isolated files, shares and trash; set a team space as the default view when opening My Files, with automatic fallback to personal space when it is no longer accessible; invited users receive an in-app notification.
 - **Sharing** — file/folder links, 4-16 character access codes, expiry, download limits and revocation; share management separates personal shares from team space shares, and space owners/admins can review and revoke shares created by members; share views and actual downloads are recorded.
 - **Preview** — images, video, audio, PDF, Markdown, code and Office files. Markdown supports H1-H6, emoji shortcodes, math, syntax highlighting and source mode. PDF/images support in-app maximize.
 - **Editing** — text, Markdown, code, JSON and CSV files with versioned saves. Markdown provides a split editor, scroll sync and formatting toolbar.
@@ -447,7 +447,7 @@ Except for public sharing and login endpoints, APIs require a session cookie. Ma
 - `/api/files/*`, `/api/folders/*` — files, folders, versions, preview, download, text editing
 - `/api/uploads/*` — chunked upload init, chunks, complete and cancel
 - `/api/share/*`, `/api/shares/*` — public sharing and share management (`DELETE /api/shares/:id` is allowed for the creator or the owning space's owner/admin)
-- `/api/spaces/*` — team spaces and members (`GET /api/spaces/:id/members/candidates?query=` suggests registered users while inviting members; `GET /api/spaces/:id/shares` lets space owners/admins review all shares in the space; `DELETE /api/spaces/:id` is owner-only and permanently removes the space content)
+- `/api/spaces/*` — team spaces and members (`GET /api/spaces` returns both the accessible spaces and the current default space; `PATCH /api/spaces/default` sets or clears the default space, with `null` meaning personal space; `GET /api/spaces/:id/members/candidates?query=` suggests registered users while inviting members; `GET /api/spaces/:id/shares` lets space owners/admins review all shares in the space; `DELETE /api/spaces/:id` is owner-only and permanently removes the space content)
 - `/api/notifications/*` — in-app notifications (share downloads, team space invitations, etc.)
 - `/api/trash/*` — trash
 - `/api/admin/*` — users, audit, authentication settings, overview
