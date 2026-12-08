@@ -309,7 +309,7 @@ sudo ufw allow 443/tcp
 - 确认 `AUTH_SECRET` 已设置且未出现在前端、日志或仓库中。
 - 检查 `/data/vaultcabin/data/storage` 的权限和磁盘空间。
 - 配置 PostgreSQL 与存储目录的备份。
-- 如需 OnlyOffice，补充 `ONLYOFFICE_URL`、`ONLYOFFICE_INTERNAL_URL`、`ONLYOFFICE_JWT_SECRET`。
+- 如需 OnlyOffice，按第 15 节部署 Document Server 并补充 `ONLYOFFICE_URL`、`ONLYOFFICE_INTERNAL_URL`、`ONLYOFFICE_JWT_SECRET`。
 - 按需在管理后台创建用户、配额和认证配置。
 
 ## 12. 备份
@@ -664,7 +664,342 @@ docker run -d \
 - `pg_hba.conf` 允许 Docker 网段连接；
 - 防火墙放行容器到数据库端口的访问。
 
-## 15. 常见问题
+## 15. OnlyOffice 部署（可选）
+
+仓库根目录的 `docker-compose.onlyoffice.yml` 用于单独启动 OnlyOffice Document Server（下称 Document Server），为 DOC/DOCX/XLS/XLSX/PPT/PPTX 提供高保真预览和在线编辑。未部署时应用会自动回退到浏览器端基础预览，不影响文件管理、上传和分享。
+
+> Release 压缩包只包含应用与 `db-init`，不包含该 Compose 文件，请按 15.4 从对应版本的仓库获取。
+
+### 15.1 三个地址与调用方向
+
+OnlyOffice 需要三组配置配合工作，缺任意一个都会视为未启用：
+
+| 变量 | 示例 | 由谁访问 | 作用 |
+| --- | --- | --- | --- |
+| `ONLYOFFICE_URL` | `https://office.example.com` | 浏览器、VaultCabin 应用 | 浏览器加载编辑器脚本与 iframe；保存时应用从该地址下载编辑结果 |
+| `ONLYOFFICE_INTERNAL_URL` | `http://host.docker.internal:3000` | Document Server 容器 | 拉取待编辑的原文件、提交保存回调，地址指向 VaultCabin 应用 |
+| `ONLYOFFICE_JWT_SECRET` | 随机十六进制字符串 | 双方 | 应用签发配置，Document Server 校验；编辑结果下载与保存回调也使用同一密钥 |
+
+```text
+浏览器 ──加载 api.js 与编辑器──▶ ONLYOFFICE_URL（Document Server）
+
+Document Server ──拉取原文件 / 提交保存回调──▶ ONLYOFFICE_INTERNAL_URL（VaultCabin）
+VaultCabin ──保存时下载编辑结果──▶ ONLYOFFICE_URL（Document Server）
+```
+
+注意 `ONLYOFFICE_INTERNAL_URL` 指向的是 VaultCabin 应用，而不是 Document Server；它只需要 Document Server 容器能访问，不需要对公网开放。
+
+### 15.2 前置条件
+
+- 已安装 Docker Engine 20.10+ 与 Docker Compose v2 插件
+- 建议 2 核 4 GB 内存以上（Document Server 自身通常占用 2 GB 左右）
+- 至少 5 GB 可用磁盘（镜像与字体缓存较大）
+- 一个未被占用的端口，Compose 默认使用 `8080`
+- 生产环境建议准备 `office.example.com` 域名与 HTTPS 证书
+
+检查 Docker：
+
+```bash
+docker --version
+docker compose version
+```
+
+### 15.3 配置应用环境变量
+
+先生成 JWT 密钥，使用十六进制可以避免 `$` 等字符被 Compose 当作变量插值：
+
+```bash
+openssl rand -hex 32
+```
+
+编辑 `/data/vaultcabin/app/.env`，在文件末尾追加（把示例值替换为实际值）：
+
+```ini
+ONLYOFFICE_URL=http://<服务器IP>:8080
+ONLYOFFICE_INTERNAL_URL=http://host.docker.internal:3000
+ONLYOFFICE_JWT_SECRET=替换为刚才生成的十六进制字符串
+```
+
+- 暂时没有域名时，`ONLYOFFICE_URL` 可以先用 `http://<服务器IP>:8080` 验证；该地址必须能被浏览器访问。
+- 应用通过 systemd 运行时默认监听 `0.0.0.0:3000`（见第 8 节），Document Server 容器可以经 `host.docker.internal:3000` 访问；如果改成只监听 `127.0.0.1`，容器将无法回源。
+- 三行变量只保留一份；修改后限制文件权限：
+
+```bash
+chmod 600 /data/vaultcabin/app/.env
+```
+
+确认 `.env` 的属主仍是运行应用的用户（本文为 `vaultcabin`），否则应用会因读取不到配置而启动失败。
+
+### 15.4 获取并启动 Document Server
+
+从当前版本对应的仓库标签下载 Compose 文件：
+
+```bash
+cd /data/vaultcabin
+VERSION=$(tr -d '[:space:]' < VERSION)
+VERSION="${VERSION#v}"
+curl -fL -o docker-compose.onlyoffice.yml \
+  "https://raw.githubusercontent.com/zyx3721/VaultCabin/v${VERSION}/docker-compose.onlyoffice.yml"
+```
+
+如果服务器无法访问 GitHub，也可以直接在仓库根目录复制 `docker-compose.onlyoffice.yml` 到 `/data/vaultcabin/`。该文件的关键配置：
+
+| 配置 | 说明 |
+| --- | --- |
+| `ports: "8080:80"` | 把容器 80 端口映射到宿主机 8080；端口冲突时同时修改左侧端口和 `ONLYOFFICE_URL` |
+| `JWT_ENABLED` / `JWT_SECRET` | 开启 JWT 校验，密钥由 `--env-file` 从应用 `.env` 注入；不要关闭 JWT |
+| `ALLOW_PRIVATE_IP: "true"` | 允许 Document Server 从内网/私有地址拉取文档，VaultCabin 通常部署在内网，不要删除 |
+| `extra_hosts: host.docker.internal` | 让容器可以访问宿主机，Linux 下由 `host-gateway` 提供 |
+| `volumes` | 持久化缓存、字体、日志与许可证；业务文件仍保存在 VaultCabin 的 `STORAGE_ROOT` |
+
+启动时通过 `--env-file` 复用应用配置里的 `ONLYOFFICE_JWT_SECRET`：
+
+```bash
+cd /data/vaultcabin
+docker compose --env-file /data/vaultcabin/app/.env \
+  -f docker-compose.onlyoffice.yml up -d
+```
+
+`--env-file` 只用于 Compose 变量替换，不会把 VaultCabin 的数据库等变量注入 Document Server。
+
+首次启动需要初始化字体缓存等服务，通常需要 1～5 分钟。查看状态与日志：
+
+```bash
+docker compose --env-file /data/vaultcabin/app/.env \
+  -f docker-compose.onlyoffice.yml ps
+docker compose --env-file /data/vaultcabin/app/.env \
+  -f docker-compose.onlyoffice.yml logs -f onlyoffice
+```
+
+健康检查返回 `true` 表示服务就绪：
+
+```bash
+curl -fsS http://127.0.0.1:8080/healthcheck && echo
+```
+
+如果暂时使用 `http://<服务器IP>:8080` 直连验证，还需要在系统防火墙和云服务器安全组放行 8080；配置 Nginx 后应改为只监听 `127.0.0.1` 并关闭该端口的外网访问。
+
+然后重启应用，使新的环境变量生效：
+
+```bash
+sudo systemctl restart vaultcabin
+```
+
+### 15.5 配置 HTTPS 反向代理（生产推荐）
+
+如果 VaultCabin 使用 HTTPS，而 `ONLYOFFICE_URL` 仍是 `http://`，浏览器会按混合内容拦截编辑器。生产环境建议给 Document Server 单独配置域名和证书。
+
+**1. 调整端口绑定**
+
+使用 Nginx 代理后，不应把 8080 暴露到公网。编辑 `/data/vaultcabin/docker-compose.onlyoffice.yml`：
+
+```yaml
+ports:
+  - "127.0.0.1:8080:80"
+```
+
+重新创建容器使端口变更生效：
+
+```bash
+docker compose --env-file /data/vaultcabin/app/.env \
+  -f docker-compose.onlyoffice.yml up -d
+```
+
+**2. 配置 Nginx**
+
+先为 `office.example.com` 添加 DNS 解析，指向服务器 IP，然后创建 `/etc/nginx/conf.d/onlyoffice.conf`：
+
+```nginx
+map $http_upgrade $onlyoffice_connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+
+server {
+    listen 80;
+    server_name office.example.com;
+
+    client_max_body_size 100m;
+
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $onlyoffice_connection_upgrade;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 600s;
+        proxy_send_timeout 600s;
+    }
+}
+```
+
+检查并重载：
+
+```bash
+sudo nginx -t
+sudo systemctl reload nginx
+```
+
+确认 `http://office.example.com/healthcheck` 返回 `true` 后，用 certbot 申请证书并自动补充 443 配置：
+
+```bash
+sudo certbot --nginx -d office.example.com
+```
+
+如果使用已有的通配符证书，则手动在 server 块中加入 `listen 443 ssl`、证书路径和 80 到 443 的跳转，并确保保留上面的 WebSocket 相关请求头。
+
+**3. 更新应用配置**
+
+```ini
+ONLYOFFICE_URL=https://office.example.com
+```
+
+```bash
+sudo systemctl restart vaultcabin
+```
+
+说明：
+
+- WebSocket 请求头不能省略，否则编辑器可能一直加载或无法协同保存。
+- 证书必须是应用信任的证书；自签证书会导致保存时应用下载编辑结果失败，推荐使用 Let's Encrypt 等受信任证书。
+- 防火墙只需放行 80/443，使用 Nginx 时不要放行 8080：`sudo ufw allow 80/tcp`、`sudo ufw allow 443/tcp`。
+
+### 15.6 使用 Docker Compose 部署 VaultCabin 时
+
+VaultCabin 本身通过 `deploy/docker-compose.yml` 部署时，配置方式略有差异。以下命令在仓库根目录（即 `deploy/` 的上一级）执行，并假定 `docker-compose.onlyoffice.yml` 已放在该目录：
+
+**1. 修改 `deploy/.env`**
+
+```ini
+ONLYOFFICE_URL=https://office.example.com
+ONLYOFFICE_INTERNAL_URL=http://host.docker.internal:3000
+ONLYOFFICE_JWT_SECRET=替换为随机十六进制字符串
+```
+
+**2. 重建应用容器并启动 Document Server**
+
+```bash
+docker compose -f deploy/docker-compose.yml up -d --force-recreate vaultcabin
+docker compose --env-file deploy/.env -f docker-compose.onlyoffice.yml up -d
+```
+
+说明：
+
+- `vaultcabin` 容器通过 `ONLYOFFICE_URL` 访问 Document Server，该地址必须从容器内可达。使用 HTTPS 域名时要保证容器能解析并访问该域名；如内网 DNS 受限，可在应用容器中增加 `extra_hosts`，把 `office.example.com` 指向宿主机内网 IP，而不是把 `ONLYOFFICE_URL` 改成 HTTP（HTTPS 页面会拦截混合内容）。
+- Document Server 通过 `host.docker.internal:3000` 访问已发布到宿主机的应用端口；`deploy/docker-compose.yml` 默认发布 `3000:3000`，保持不变即可。
+- 如果把应用端口改成只绑定 `127.0.0.1`，`host.docker.internal:3000` 将无法访问，需要改用同一 Docker 网络中的服务名。
+- 修改 `deploy/.env` 后必须重建应用容器，仅重启不会加载新的环境变量。
+
+### 15.7 验证
+
+1. Document Server 健康检查返回 `true`。
+2. 在 VaultCabin 中打开一个 DOCX 或 XLSX，Office 预览应使用 OnlyOffice 而不是浏览器端基础预览。
+3. 点击编辑并保存，文件版本历史中应新增一个版本。
+4. 检查日志：
+
+```bash
+docker logs --tail 100 vaultcabin-onlyoffice
+sudo journalctl -u vaultcabin -n 100
+```
+
+### 15.8 日常运维
+
+```bash
+cd /data/vaultcabin
+
+# 查看状态与日志
+docker compose --env-file /data/vaultcabin/app/.env \
+  -f docker-compose.onlyoffice.yml ps
+docker logs -f vaultcabin-onlyoffice
+
+# 重启或停止
+docker compose --env-file /data/vaultcabin/app/.env \
+  -f docker-compose.onlyoffice.yml restart onlyoffice
+docker compose --env-file /data/vaultcabin/app/.env \
+  -f docker-compose.onlyoffice.yml down
+```
+
+- `down` 会保留数据卷，`down -v` 会删除卷（缓存、字体与许可证），不要随意执行。
+- 业务文件保存在 VaultCabin 的 `STORAGE_ROOT`，Document Server 的卷只保存缓存、字体、日志和许可证；如使用商业许可证，建议备份 `onlyoffice_data` 卷。
+- 升级镜像：
+
+```bash
+docker compose --env-file /data/vaultcabin/app/.env \
+  -f docker-compose.onlyoffice.yml pull onlyoffice
+docker compose --env-file /data/vaultcabin/app/.env \
+  -f docker-compose.onlyoffice.yml up -d onlyoffice
+```
+
+生产环境建议把 Compose 中的 `latest` 固定为具体版本，避免自动升级引入不兼容变更。
+
+- 更换 JWT 密钥时，应用与 Document Server 必须同时更新：
+
+```bash
+# 1. 修改 /data/vaultcabin/app/.env 中的 ONLYOFFICE_JWT_SECRET
+# 2. 重建 Document Server
+docker compose --env-file /data/vaultcabin/app/.env \
+  -f docker-compose.onlyoffice.yml up -d --force-recreate onlyoffice
+# 3. 重启应用
+sudo systemctl restart vaultcabin
+```
+
+### 15.9 常见问题
+
+#### 编辑器一直加载，日志提示无法下载文档
+
+说明 Document Server 访问不到 `ONLYOFFICE_INTERNAL_URL`。在容器内测试：
+
+```bash
+docker exec vaultcabin-onlyoffice curl -I http://host.docker.internal:3000/api/health
+```
+
+如果失败，依次检查：
+
+- 应用是否监听 `0.0.0.0`，而不是仅 `127.0.0.1`；
+- 宿主机防火墙是否放行 Docker 网桥到 3000 端口的访问；
+- Docker 版本是否支持 `host-gateway`，较旧环境可把 `ONLYOFFICE_INTERNAL_URL` 改为 Docker 网桥网关地址或宿主机内网 IP。
+
+#### 提示 The document security token is not correctly formed
+
+应用与 Document Server 的 JWT 密钥不一致。确认 `docker-compose.onlyoffice.yml` 启动时使用了同一个 `--env-file`，修改密钥后重建 Document Server 并重启应用。
+
+如果 Compose 启动时直接报 `请先在 .env 中设置 ONLYOFFICE_JWT_SECRET`，说明 `--env-file` 路径不正确，或应用 `.env` 中的变量仍处于注释状态。
+
+#### 编辑器空白或控制台提示混合内容
+
+VaultCabin 是 HTTPS，但 `ONLYOFFICE_URL` 是 HTTP。按 15.5 为 Document Server 配置 HTTPS，并把 `ONLYOFFICE_URL` 改为 `https://` 地址后重启应用。
+
+#### 保存后没有生成新版本
+
+通常是保存回调不可达。检查 Document Server 日志是否有回调失败，以及应用日志中是否出现 `[onlyoffice] 回写文件失败`。同时确认 `ONLYOFFICE_INTERNAL_URL` 从容器内可访问。
+
+#### 保存时提示证书错误
+
+应用无法信任 Document Server 的 HTTPS 证书，常见于自签证书。改用受信任证书，或在应用运行环境中显式信任该证书。
+
+#### 8080 端口被占用
+
+同时修改 Compose 的端口映射和 `ONLYOFFICE_URL`，然后重新创建容器：
+
+```bash
+docker compose --env-file /data/vaultcabin/app/.env \
+  -f docker-compose.onlyoffice.yml up -d
+sudo systemctl restart vaultcabin
+```
+
+#### 容器反复重启或内存不足
+
+Document Server 对内存较敏感，用 `docker stats` 观察占用，必要时增加内存或交换分区。官方社区版对并发连接数也有限制，商业使用前请确认许可范围。
+
+#### 打开文档提示无法访问私有地址
+
+确认 Compose 中的 `ALLOW_PRIVATE_IP: "true"` 没有被删除。VaultCabin 常部署在内网，该配置允许 Document Server 从私有地址拉取文档。
+
+## 16. 常见问题
 
 ### 启动时报数据库连接失败
 
