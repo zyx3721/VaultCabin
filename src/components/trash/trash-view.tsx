@@ -259,8 +259,8 @@ export function TrashView() {
           />
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-border bg-surface">
-          <table className="w-full min-w-[880px] table-fixed text-sm">
+        <div className="overflow-hidden rounded-xl border border-border bg-surface">
+          <table className="w-full table-fixed text-sm">
             <thead className="border-b border-border bg-surface-muted/60 text-xs text-muted">
               <tr>
                 <th className="w-10 px-2 py-2.5 text-center font-medium">
