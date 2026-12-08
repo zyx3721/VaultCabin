@@ -5,7 +5,7 @@ import { Errors } from "@/server/http/errors";
 import { isEditableFile } from "@/lib/format";
 import { readBlobBuffer, writeBlobBuffer } from "@/server/storage/local";
 import { formatBytes } from "./blobs";
-import { getAccessibleFile } from "./files";
+import { getAccessibleFile, getUserDisplayName } from "./files";
 
 export const MAX_EDITABLE_BYTES = 5 * 1024 * 1024;
 export const MAX_OFFICE_EDIT_BYTES = 200 * 1024 * 1024;
@@ -51,6 +51,7 @@ export async function saveFileBuffer(input: {
 }) {
   const file = await getAccessibleFile(input.userId, input.fileId, "write");
   if (input.requireEditable) assertEditable(file);
+  const modifierName = await getUserDisplayName(input.userId);
 
   if (input.data.length > input.maxBytes) {
     throw Errors.tooLarge(
@@ -137,6 +138,7 @@ export async function saveFileBuffer(input: {
           size: input.data.length,
           sha256,
           currentVersion: { increment: 1 },
+          lastModifierName: modifierName,
         },
       });
 

@@ -2,7 +2,7 @@ import { prisma } from "@/server/db/client";
 import { audit } from "@/server/audit";
 import { Errors } from "@/server/http/errors";
 import { formatBytes } from "./blobs";
-import { getAccessibleFile } from "./files";
+import { getAccessibleFile, getUserDisplayName } from "./files";
 
 export type VersionView = {
   id: string | null;
@@ -106,6 +106,7 @@ export async function attachNewVersion(input: {
         sha256: input.sha256,
         mimeType: input.mimeType,
         currentVersion: { increment: 1 },
+        lastModifierName: user.name,
       },
     });
 
@@ -125,6 +126,7 @@ export async function restoreFileVersion(
   versionId: string,
 ) {
   const accessible = await getAccessibleFile(userId, fileId, "write");
+  const modifierName = await getUserDisplayName(userId);
 
   const updated = await prisma.$transaction(async (tx) => {
     const version = await tx.fileVersion.findFirst({
@@ -154,6 +156,7 @@ export async function restoreFileVersion(
         size: version.size,
         sha256: version.sha256,
         currentVersion: { increment: 1 },
+        lastModifierName: modifierName,
       },
     });
   });

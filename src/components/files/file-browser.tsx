@@ -1127,6 +1127,11 @@ export function FileBrowser() {
                       创建者
                     </th>
                   ) : null}
+                  {spaceId ? (
+                    <th className="hidden w-28 px-4 py-2.5 text-center font-medium sm:table-cell align-middle">
+                      最后修改者
+                    </th>
+                  ) : null}
                   <th className="hidden w-24 px-4 py-2.5 text-center font-medium sm:table-cell align-middle">
                     大小
                   </th>
@@ -1214,6 +1219,11 @@ export function FileBrowser() {
                     {spaceId ? (
                       <td className="hidden px-4 py-2.5 text-center text-xs text-muted sm:table-cell align-middle">
                         {item.creatorName ?? "-"}
+                      </td>
+                    ) : null}
+                    {spaceId ? (
+                      <td className="hidden px-4 py-2.5 text-center text-xs text-muted sm:table-cell align-middle">
+                        {item.lastModifierName ?? "-"}
                       </td>
                     ) : null}
                     <td className="hidden px-4 py-2.5 text-center text-xs tabular-nums text-muted sm:table-cell align-middle">

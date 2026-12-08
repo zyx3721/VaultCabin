@@ -23,6 +23,7 @@ export type FolderView = {
   spaceId: string | null;
   spaceName?: string | null;
   creatorName?: string | null;
+  lastModifierName?: string | null;
   path?: string;
   size?: number;
   updatedAt: string;
@@ -41,6 +42,7 @@ export type FileView = {
   starred: boolean;
   spaceName?: string | null;
   creatorName?: string | null;
+  lastModifierName?: string | null;
   path?: string;
 };
 
@@ -81,6 +83,7 @@ export function toFolderView(folder: FolderRecord, starred = false): FolderView 
     parentId: folder.parentId,
     spaceId: folder.spaceId,
     creatorName: folder.creatorName ?? null,
+    lastModifierName: folder.lastModifierName ?? null,
     updatedAt: folder.updatedAt.toISOString(),
     starred,
   };
@@ -98,6 +101,7 @@ export function toFileView(file: FileRecord, starred = false): FileView {
     updatedAt: file.updatedAt.toISOString(),
     starred,
     creatorName: file.creatorName ?? null,
+    lastModifierName: file.lastModifierName ?? null,
   };
 }
 
@@ -579,6 +583,15 @@ export async function touchFileAccess(userId: string, fileId: string): Promise<v
   });
 }
 
+/** 当前用户的展示名称，用于记录创建者与最后修改人。 */
+export async function getUserDisplayName(userId: string): Promise<string | null> {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { name: true },
+  });
+  return user?.name ?? null;
+}
+
 export async function createFolder(
   scope: AccessScope,
   input: { name: string; parentId?: string | null },
@@ -589,14 +602,12 @@ export async function createFolder(
   if (parentId) await getFolderOrThrow(scope, parentId);
 
   const finalName = await uniqueItemName(scope, parentId, name);
-  const creator = await prisma.user.findUnique({
-    where: { id: scope.userId },
-    select: { name: true },
-  });
+  const creatorName = await getUserDisplayName(scope.userId);
   const folder = await prisma.folder.create({
     data: {
       ownerId: scope.userId,
-      creatorName: creator?.name ?? null,
+      creatorName,
+      lastModifierName: creatorName,
       spaceId: scope.spaceId,
       name: finalName,
       parentId,
@@ -660,7 +671,11 @@ export async function updateFolder(
 
   const updated = await prisma.folder.update({
     where: { id: folder.id },
-    data: { name: finalName, parentId: nextParentId },
+    data: {
+      name: finalName,
+      parentId: nextParentId,
+      lastModifierName: await getUserDisplayName(scope.userId),
+    },
   });
 
   await audit({
@@ -699,7 +714,11 @@ export async function updateFile(
 
   const updated = await prisma.file.update({
     where: { id: file.id },
-    data: { name: finalName, folderId: nextFolderId },
+    data: {
+      name: finalName,
+      folderId: nextFolderId,
+      lastModifierName: await getUserDisplayName(scope.userId),
+    },
   });
 
   await audit({

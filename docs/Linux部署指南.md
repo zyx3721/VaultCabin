@@ -346,7 +346,7 @@ sudo bash scripts/update-vaultcabin.sh --check
 sudo INSTALL_DIR=/data/vaultcabin bash scripts/update-vaultcabin.sh
 ```
 
-脚本不在当前目录时，使用实际路径；更新并通过健康检查后，再按 13.1 至 13.3 处理数据库变更。
+脚本不在当前目录时，使用实际路径；更新并通过健康检查后，再按 13.1 至 13.4 处理数据库变更。
 
 也可以手动替换：
 
@@ -372,11 +372,12 @@ sudo systemctl start vaultcabin
 - `STORAGE_ROOT` 位于应用目录之外，升级不会影响文件数据。
 - 新版 `db-init` 只负责首次初始化，已存在的数据库不会重复建表。
 - Release 包不包含 pnpm、Prisma CLI 与 `prisma/schema.prisma`，不要直接执行 `pnpm db:push`。
-- `scripts/update-vaultcabin.sh` 只负责下载、替换应用与 `db-init` 包并重启，不执行数据库变更；更新完成后按 13.1 至 13.3 处理数据库变更。
+- `scripts/update-vaultcabin.sh` 只负责下载、替换应用与 `db-init` 包并重启，不执行数据库变更；更新完成后按 13.1 至 13.4 处理数据库变更。
 - v1.1.0 仅新增分享查询索引，不影响功能，不执行也可以正常启动；如需同步索引，按 13.1 使用 `psql` 操作。
 - v1.1.1 为 `users` 表新增 `defaultSpaceId` 字段，已有数据库必须按 13.2 执行一次字段 SQL；不执行时设置默认空间会失败，其余功能不受影响。
 - 最近访问改为按用户记录后，新增 `file_access` 表；已有数据库必须按 13.3 执行建表 SQL，否则预览、下载与最近访问页会因缺少表而报错。
-- Docker 镜像与 Docker Compose 部署同样适用上述规则：镜像只运行应用本身，`db-init` 仅在 `users` 表不存在时建表，已有数据库升级必须按 13.1 至 13.3 手动执行 SQL。
+- 文件与文件夹新增 `lastModifierName` 字段，用于列表展示最后修改者；已有数据库必须按 13.4 执行字段 SQL，否则文件列表查询会失败。
+- Docker 镜像与 Docker Compose 部署同样适用上述规则：镜像只运行应用本身，`db-init` 仅在 `users` 表不存在时建表，已有数据库升级必须按 13.1 至 13.4 手动执行 SQL。
 - 如果新版本包含不兼容的表或字段变更，才需要清空目标数据库后重新执行 `db-init`；本项目不维护增量迁移脚本。
 
 ### 13.1 v1.1.0 分享索引同步（可选）
@@ -582,6 +583,48 @@ ON CONFLICT ("userId", "fileId") DO NOTHING;
 - 访问记录按用户隔离，团队空间内他人创建的文件在预览或下载后也会进入该用户自己的最近访问。
 - 用户或文件被彻底删除时，对应访问记录会级联清理；回收站中的文件不会出现在最近访问。
 - 语句可重复执行；表、索引或约束已存在时不会重复创建。
+- 使用 Docker Compose 内置 PostgreSQL 时，进入数据库容器执行同一段 SQL：
+
+```bash
+docker compose -f deploy/docker-compose.yml exec postgres psql -U postgres -d vaultcabin
+```
+
+### 13.4 最后修改者字段同步（必须）
+
+文件列表新增“最后修改者”列，`file` 与 `folder` 表需要增加 `lastModifierName` 字段。已有数据库执行一次本节 SQL；源码部署也可以直接执行 `pnpm db:push`。
+
+**1. 连接数据库**
+
+与 13.1 相同，复用 `/data/vaultcabin/app/.env`。
+
+**2. 执行字段 SQL**
+
+```sql
+ALTER TABLE "file" ADD COLUMN IF NOT EXISTS "lastModifierName" TEXT;
+ALTER TABLE "folder" ADD COLUMN IF NOT EXISTS "lastModifierName" TEXT;
+
+UPDATE "file" SET "lastModifierName" = "creatorName"
+WHERE "lastModifierName" IS NULL AND "creatorName" IS NOT NULL;
+
+UPDATE "folder" SET "lastModifierName" = "creatorName"
+WHERE "lastModifierName" IS NULL AND "creatorName" IS NOT NULL;
+```
+
+**3. 验证**
+
+```sql
+SELECT table_name, column_name FROM information_schema.columns
+WHERE table_schema = 'public' AND column_name = 'lastModifierName'
+ORDER BY table_name;
+```
+
+应返回 2 行（`file`、`folder`）。如果使用了自定义 schema，请把 `public` 替换为实际 schema。
+
+补充说明：
+
+- 字段按用户显示名称快照保存，与“创建者”一致；历史数据回填为创建者。
+- 之后的重命名、移动、文本/Office 保存、上传新版本与版本回滚都会更新该字段。
+- 语句可重复执行；字段已存在时不会重复创建或覆盖已有值。
 - 使用 Docker Compose 内置 PostgreSQL 时，进入数据库容器执行同一段 SQL：
 
 ```bash

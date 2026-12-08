@@ -89,6 +89,7 @@ async function copyFolder(
     data: {
       ownerId: scope.userId,
       creatorName,
+      lastModifierName: creatorName,
       spaceId: scope.spaceId,
       name: rootName,
       parentId: targetParentId,
@@ -124,6 +125,7 @@ async function copyFolder(
           data: {
             ownerId: scope.userId,
             creatorName,
+            lastModifierName: creatorName,
             spaceId: scope.spaceId,
             name,
             parentId: node.targetId,
@@ -185,6 +187,7 @@ async function copyFileRecord(
       data: {
         ownerId: scope.userId,
         creatorName: user.name,
+        lastModifierName: user.name,
         name,
         folderId: targetFolderId,
         spaceId: scope.spaceId,

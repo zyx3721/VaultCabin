@@ -17,6 +17,7 @@ export type FolderView = {
   spaceId: string | null;
   spaceName?: string | null;
   creatorName?: string | null;
+  lastModifierName?: string | null;
   path?: string;
   size?: number;
   updatedAt: string;
@@ -35,6 +36,7 @@ export type FileView = {
   starred: boolean;
   spaceName?: string | null;
   creatorName?: string | null;
+  lastModifierName?: string | null;
   path?: string;
   lastAccessedAt?: string | null;
 };

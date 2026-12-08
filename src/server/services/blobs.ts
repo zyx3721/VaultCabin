@@ -65,6 +65,7 @@ export async function attachBlobToNewFile(input: {
       data: {
         ownerId: input.ownerId,
         creatorName: user.name,
+        lastModifierName: user.name,
         name: input.name,
         folderId: input.folderId,
         spaceId: input.spaceId ?? null,

@@ -131,6 +131,7 @@ model Folder {
   name                String
   ownerId             String
   creatorName         String?
+  lastModifierName    String?
   spaceId             String?
   parentId            String?
   deletedAt           DateTime?
@@ -160,6 +161,7 @@ model File {
   name                String
   ownerId             String
   creatorName         String?
+  lastModifierName    String?
   spaceId             String?
   folderId            String?
   blobId              String
