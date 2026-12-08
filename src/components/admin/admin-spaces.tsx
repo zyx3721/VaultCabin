@@ -336,6 +336,7 @@ export function AdminSpaces() {
         <div className="space-y-4">
           <Input
             label="空间名称"
+            requiredMark
             placeholder="例如：研发部共享资料"
             value={createName}
             maxLength={60}
@@ -344,6 +345,7 @@ export function AdminSpaces() {
           />
           <Select
             label="空间拥有者"
+            requiredMark
             value={createOwnerId}
             onChange={setCreateOwnerId}
             options={ownerOptions}
@@ -351,6 +353,7 @@ export function AdminSpaces() {
           />
           <Input
             label="空间配额（GB）"
+            requiredMark
             type="number"
             min={1}
             step={1}
@@ -385,6 +388,7 @@ export function AdminSpaces() {
         <div className="space-y-4">
           <Input
             label="空间配额（GB）"
+            requiredMark
             type="number"
             min={1}
             step={1}

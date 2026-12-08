@@ -181,6 +181,7 @@ export function PasswordInput(
 
 export function Select({
   label,
+  requiredMark = false,
   error,
   className,
   options,
@@ -190,6 +191,7 @@ export function Select({
   placeholder,
 }: {
   label?: string;
+  requiredMark?: boolean;
   error?: string;
   className?: string;
   options: SelectOption[];
@@ -200,7 +202,12 @@ export function Select({
 }) {
   return (
     <div className="space-y-1.5">
-      {label ? <span className="block text-sm font-medium text-foreground">{label}</span> : null}
+      {label ? (
+        <span className="block text-sm font-medium text-foreground">
+          {label}
+          {requiredMark ? <span className="ml-0.5 text-danger">*</span> : null}
+        </span>
+      ) : null}
       <SelectMenu
         value={value}
         options={options}

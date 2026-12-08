@@ -1491,6 +1491,7 @@ export function FileBrowser() {
       >
         <Input
           label="文件夹名称"
+          requiredMark
           value={folderName}
           onChange={(event) => setFolderName(event.target.value)}
           placeholder="例如：项目资料"
@@ -1525,6 +1526,7 @@ export function FileBrowser() {
       >
         <Input
           label="名称"
+          requiredMark
           value={renameValue}
           onChange={(event) => setRenameValue(event.target.value)}
           autoFocus

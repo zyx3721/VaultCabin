@@ -280,6 +280,7 @@ export function SettingsView() {
           <div className="flex-1">
             <Input
               label="显示名称"
+              requiredMark
               value={name}
               onChange={(event) => setNameOverride(event.target.value)}
               maxLength={64}
@@ -308,6 +309,7 @@ export function SettingsView() {
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
           <Input
             label="新邮箱"
+            requiredMark
             type="text"
             inputMode="email"
             autoComplete="email"
@@ -320,6 +322,7 @@ export function SettingsView() {
           />
           <PasswordInput
             label="当前密码"
+            requiredMark
             autoComplete="current-password"
             value={emailPassword}
             onChange={(event) => {
@@ -525,6 +528,7 @@ export function SettingsView() {
         <div className="mt-4 grid gap-3">
           <PasswordInput
             label="当前密码"
+            requiredMark
             autoComplete="current-password"
             value={currentPassword}
             onChange={(event) => {
@@ -540,6 +544,7 @@ export function SettingsView() {
           <div className="grid gap-3 sm:grid-cols-2">
             <PasswordInput
               label="新密码"
+              requiredMark
               autoComplete="new-password"
               value={newPassword}
               onChange={(event) => {
@@ -555,6 +560,7 @@ export function SettingsView() {
             />
             <PasswordInput
               label="确认新密码"
+              requiredMark
               autoComplete="new-password"
               value={confirmPassword}
               onChange={(event) => {

@@ -58,6 +58,7 @@ export function ForgotPasswordForm({ enabled = true }: { enabled?: boolean }) {
 
           <Input
             label="用户名或邮箱"
+            requiredMark
             name="identifier"
             placeholder="请输入用户名或邮箱"
             value={identifier}

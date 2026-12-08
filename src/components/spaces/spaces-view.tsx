@@ -244,6 +244,7 @@ export function SpacesView() {
         >
           <Input
             label="空间名称"
+            requiredMark
             value={renameName}
             maxLength={60}
             onChange={(event) => setRenameName(event.target.value)}

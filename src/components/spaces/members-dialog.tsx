@@ -200,6 +200,7 @@ export function MembersDialog({
                 id="space-member-email"
                 name="member-email"
                 label="邀请成员"
+                requiredMark
                 type="text"
                 inputMode="email"
                 autoComplete="off"

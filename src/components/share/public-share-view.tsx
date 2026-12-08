@@ -217,6 +217,7 @@ export function PublicShareView({ token }: { token: string }) {
             <div className="mt-5 space-y-3">
               <Input
                 label="提取码"
+                requiredMark
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
                 placeholder="请输入提取码"

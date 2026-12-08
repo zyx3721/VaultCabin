@@ -73,6 +73,7 @@ export function ResetPasswordForm() {
         <form className="mt-6 space-y-4" noValidate onSubmit={submit}>
           <Input
             label="新密码"
+            requiredMark
             name="password"
             type="password"
             placeholder="至少 8 位"
@@ -84,6 +85,7 @@ export function ResetPasswordForm() {
           />
           <Input
             label="确认新密码"
+            requiredMark
             name="confirmPassword"
             type="password"
             placeholder="再次输入新密码"

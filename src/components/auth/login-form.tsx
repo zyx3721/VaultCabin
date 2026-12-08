@@ -293,6 +293,7 @@ export function LoginForm({ methods }: { methods: PublicAuthMethods }) {
               <form className="mt-6 space-y-4" noValidate onSubmit={submit}>
                 <Input
                   label={method === "ldap" ? "LDAP 账号" : "用户名或邮箱"}
+                  requiredMark
                   name="identifier"
                   type="text"
                   autoComplete="username"
@@ -306,6 +307,7 @@ export function LoginForm({ methods }: { methods: PublicAuthMethods }) {
                 <div className="space-y-1.5">
                   <label htmlFor="password" className="block text-sm font-medium text-foreground">
                     密码
+                    <span className="ml-0.5 text-danger">*</span>
                   </label>
                   <div className="relative">
                     <input
