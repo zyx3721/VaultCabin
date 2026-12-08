@@ -5,6 +5,7 @@ import { Badge, Button, EmptyState, Modal, Skeleton } from "@/components/ui";
 import { ErrorState } from "@/components/ui/error-state";
 import { SelectMenu } from "@/components/ui/select-menu";
 import { Tooltip } from "@/components/ui/tooltip";
+import { PathTooltipContent } from "@/components/ui/path-tooltip-content";
 import { useToast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
 import { formatBytes, formatDate } from "@/lib/format";
@@ -293,13 +294,18 @@ export function TrashView() {
                   <td className="px-4 py-3">
                     <Tooltip
                       content={
-                        item.originalPath !== "根目录"
-                          ? `${item.originalPath}\\${item.name}`
-                          : item.name
+                        <PathTooltipContent
+                          path={
+                            item.originalPath !== "根目录"
+                              ? `${item.originalPath}\\${item.name}`
+                              : item.name
+                          }
+                        />
                       }
                       multiline
                       align="left"
                       matchWidth
+                      fitViewport
                       className="flex w-full min-w-0"
                     >
                       <div className="flex w-full min-w-0 items-center gap-3">

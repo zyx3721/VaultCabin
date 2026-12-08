@@ -7,6 +7,7 @@ import { Badge, Button, EmptyState, Modal, Skeleton } from "@/components/ui";
 import { ErrorState } from "@/components/ui/error-state";
 import { SelectMenu } from "@/components/ui/select-menu";
 import { Tooltip } from "@/components/ui/tooltip";
+import { PathTooltipContent } from "@/components/ui/path-tooltip-content";
 import { useToast } from "@/components/ui/toast";
 import { FileIcon } from "@/components/files/file-icon";
 import { api } from "@/lib/api";
@@ -311,10 +312,11 @@ export function SharesView() {
                     <tr key={share.id} className="hover:bg-surface-muted/50">
                       <td className="px-4 py-3">
                         <Tooltip
-                          content={share.path ?? share.name}
+                          content={<PathTooltipContent path={share.path ?? share.name} />}
                           multiline
                           align="left"
                           matchWidth
+                          fitViewport
                           className="flex w-full min-w-0"
                         >
                           <div className="flex w-full min-w-0 items-center gap-3">

@@ -10,6 +10,7 @@ import { PreviewModal } from "./preview-modal";
 import { Button, EmptyState, Skeleton, Badge } from "@/components/ui";
 import { ErrorState } from "@/components/ui/error-state";
 import { Tooltip } from "@/components/ui/tooltip";
+import { PathTooltipContent } from "@/components/ui/path-tooltip-content";
 import { useToast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
 import { formatBytes, formatDate } from "@/lib/format";
@@ -118,10 +119,11 @@ export function FavoritesView() {
                   <tr key={`${item.kind}-${item.id}`} className="hover:bg-surface-muted/50">
                     <td className="px-4 py-3">
                       <Tooltip
-                        content={item.path ?? item.name}
+                        content={<PathTooltipContent path={item.path ?? item.name} />}
                         multiline
                         align="left"
                         matchWidth
+                        fitViewport
                         className="flex w-full min-w-0"
                       >
                         <button

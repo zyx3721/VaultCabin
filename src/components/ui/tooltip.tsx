@@ -16,6 +16,7 @@ export function Tooltip({
   align = "center",
   multiline = false,
   matchWidth = false,
+  fitViewport = false,
   className,
 }: {
   content: React.ReactNode;
@@ -24,6 +25,7 @@ export function Tooltip({
   align?: "center" | "left";
   multiline?: boolean;
   matchWidth?: boolean;
+  fitViewport?: boolean;
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -70,7 +72,9 @@ export function Tooltip({
     const element = tooltipRef.current;
     element.style.left = `${anchor.left}px`;
     element.style.top = `${anchor.top}px`;
-    if (matchWidth) element.style.maxWidth = `${anchor.width}px`;
+    if (matchWidth) {
+      element.style.maxWidth = `${fitViewport ? window.innerWidth - 16 : anchor.width}px`;
+    }
 
     const rect = element.getBoundingClientRect();
     if (anchor.side === "right") {
@@ -89,7 +93,7 @@ export function Tooltip({
       shift = window.innerWidth - 8 - rect.right;
     }
     if (shift !== 0) element.style.left = `${anchor.left + shift}px`;
-  }, [open, anchor, content, matchWidth]);
+  }, [open, anchor, content, matchWidth, fitViewport]);
 
   return (
     <span
