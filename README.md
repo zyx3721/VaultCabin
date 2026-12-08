@@ -301,7 +301,7 @@ docker compose -f deploy/docker-compose.yml pull
 docker compose -f deploy/docker-compose.yml up -d
 ```
 
-如果新版本包含数据库结构变更，请清空目标数据库后重新执行一次初始化（`db-init`）；运行镜像只负责应用本身。
+如果新版本包含不兼容的数据库结构变更，请清空目标数据库后重新执行一次初始化（`db-init`）；运行镜像只负责应用本身。v1.1.0 仅新增分享查询索引，不需要清空数据库，建议在源码环境执行 `pnpm db:push` 同步索引。
 
 访问 `http://服务器地址:3000`。需要域名和 HTTPS 时，用 `deploy/nginx.conf` 反向代理到 `127.0.0.1:3000`。
 
@@ -318,7 +318,7 @@ docker compose -f deploy/docker-compose.yml up -d
 **1. 校验下载**
 
 ```bash
-VERSION=1.0.0
+VERSION=1.1.0
 mkdir -p /data/vaultcabin && cd /data/vaultcabin
 sha256sum -c SHA256SUMS
 ```
@@ -531,6 +531,7 @@ VaultCabin/
 
 | 版本 | 发布日期 | 更新日志 |
 | ---- | -------- | -------- |
+| [v1.1.0](verchanglog/v1.1.0.md) | 2026-12-08 | HTTP 复制兼容、成员邀请联想与通知、团队空间分享治理 |
 | [v1.0.0](verchanglog/v1.0.0.md) | 2026-12-08 | 首个公开版本（VaultCabin） |
 
 ## 致谢

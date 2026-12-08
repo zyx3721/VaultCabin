@@ -302,7 +302,7 @@ docker compose -f deploy/docker-compose.yml pull
 docker compose -f deploy/docker-compose.yml up -d
 ```
 
-If a release changes the database schema, clear the target database and run the initialization again (`db-init`); the runtime image only serves the app.
+If a release has incompatible database schema changes, clear the target database and run the initialization again (`db-init`); the runtime image only serves the app. v1.1.0 only adds share query indexes, so clearing the database is not required; run `pnpm db:push` from the source environment to apply the indexes.
 
 Open `http://your-host:3000`. For a domain and HTTPS, reverse proxy to `127.0.0.1:3000` with `deploy/nginx.conf`.
 
@@ -319,7 +319,7 @@ Download the matching archive from [GitHub Releases](https://github.com/zyx3721/
 **1. Verify**
 
 ```bash
-VERSION=1.0.0
+VERSION=1.1.0
 mkdir -p /data/vaultcabin && cd /data/vaultcabin
 sha256sum -c SHA256SUMS
 ```
@@ -532,6 +532,7 @@ VaultCabin/
 
 | Version | Date | Changelog |
 | ------- | ---- | --------- |
+| [v1.1.0](verchanglog/v1.1.0.md) | 2026-12-08 | HTTP copy compatibility, member invite suggestions and notifications, team share governance |
 | [v1.0.0](verchanglog/v1.0.0.md) | 2026-12-08 | Initial public release (VaultCabin) |
 
 ## Acknowledgements

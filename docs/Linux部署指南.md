@@ -2,7 +2,7 @@
 
 本文档介绍在已安装 PostgreSQL 的 Linux 服务器上，使用 GitHub Release 提供的 standalone 应用包部署 VaultCabin 的完整流程。
 
-适用版本：v1.0.0 及后续采用相同打包结构的版本。
+适用版本：v1.1.0 及后续采用相同打包结构的版本。
 
 ## 1. 部署方式说明
 
@@ -38,7 +38,7 @@ node -v
 mkdir -p /data/vaultcabin
 cd /data/vaultcabin
 
-VERSION=1.0.0
+VERSION=1.1.0
 BASE=https://github.com/zyx3721/VaultCabin/releases/download/v${VERSION}
 
 curl -LO ${BASE}/vaultcabin-${VERSION}.tar.gz
@@ -343,7 +343,8 @@ sudo systemctl start vaultcabin
 
 - `STORAGE_ROOT` 位于应用目录之外，升级不会影响文件数据。
 - 新版 `db-init` 只负责首次初始化，已存在的数据库不会重复建表。
-- 如果新版本包含数据库结构变更，请清空目标数据库后重新执行 `db-init`；本项目不维护增量迁移脚本。
+- v1.1.0 仅新增分享查询索引，不需要清空数据库；如条件允许，可在源码环境执行 `pnpm db:push` 同步索引。
+- 如果新版本包含不兼容的表或字段变更，才需要清空目标数据库后重新执行 `db-init`；本项目不维护增量迁移脚本。
 
 ## 14. Docker 部署（可选）
 
@@ -363,7 +364,7 @@ docker run -d \
   -e AUTH_SECRET=你的随机密钥 \
   -e RUN_DB_INIT=true \
   -v /data/vaultcabin/data/storage:/app/storage \
-  registry.cn-shenzhen.aliyuncs.com/zyx3721/vaultcabin:1.0.0
+  registry.cn-shenzhen.aliyuncs.com/zyx3721/vaultcabin:1.1.0
 ```
 
 首次启动可使用 `RUN_DB_INIT=true` 自动初始化，完成后删除该环境变量并重建容器。
