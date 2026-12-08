@@ -259,8 +259,8 @@ export function TrashView() {
           />
         </div>
       ) : (
-        <div className="overflow-hidden rounded-xl border border-border bg-surface">
-          <table className="w-full table-fixed text-sm">
+        <div className="overflow-x-auto rounded-xl border border-border bg-surface">
+          <table className="w-full min-w-[880px] table-fixed text-sm">
             <thead className="border-b border-border bg-surface-muted/60 text-xs text-muted">
               <tr>
                 <th className="w-10 px-2 py-2.5 text-center font-medium">
@@ -273,9 +273,9 @@ export function TrashView() {
                   />
                 </th>
                 <th className="px-4 py-2.5 text-left font-medium">名称</th>
-                <th className="hidden w-20 px-4 py-2.5 text-center font-medium sm:table-cell">大小</th>
-                <th className="hidden w-32 px-4 py-2.5 text-center font-medium md:table-cell">删除时间</th>
-                <th className="hidden w-32 px-4 py-2.5 text-center font-medium lg:table-cell">保留时间</th>
+                <th className="hidden w-24 px-4 py-2.5 text-center font-medium sm:table-cell">大小</th>
+                <th className="hidden w-40 px-4 py-2.5 text-center font-medium md:table-cell">删除时间</th>
+                <th className="hidden w-40 px-4 py-2.5 text-center font-medium lg:table-cell">保留时间</th>
                 <th className="w-40 px-4 py-2.5 text-center font-medium">操作</th>
               </tr>
             </thead>
@@ -322,10 +322,10 @@ export function TrashView() {
                   <td className="hidden px-4 py-3 text-center text-xs tabular-nums text-muted sm:table-cell">
                     {item.kind === "file" ? formatBytes(item.size) : "-"}
                   </td>
-                  <td className="hidden px-4 py-3 text-center text-xs text-muted md:table-cell">
+                  <td className="hidden whitespace-nowrap px-4 py-3 text-center text-xs text-muted md:table-cell">
                     {formatDate(item.deletedAt)}
                   </td>
-                  <td className="hidden px-4 py-3 text-center text-xs text-muted lg:table-cell">
+                  <td className="hidden whitespace-nowrap px-4 py-3 text-center text-xs text-muted lg:table-cell">
                     {formatDate(item.purgeAt)}
                   </td>
                   <td className="px-4 py-3">
