@@ -194,7 +194,7 @@ export function SharesView() {
   };
 
   return (
-    <div className="mx-auto max-w-6xl space-y-4 p-4 lg:p-6">
+    <div className="mx-auto max-w-7xl space-y-4 p-4 lg:p-6">
       <div>
         <h2 className="text-lg font-semibold text-foreground">分享管理</h2>
         <p className="mt-0.5 text-sm text-muted">
