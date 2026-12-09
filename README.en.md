@@ -321,7 +321,7 @@ Download the matching archive from [GitHub Releases](https://github.com/zyx3721/
 **1. Verify**
 
 ```bash
-VERSION=1.2.0
+VERSION=1.2.1
 mkdir -p /data/vaultcabin && cd /data/vaultcabin
 sha256sum -c SHA256SUMS
 ```
@@ -536,6 +536,7 @@ VaultCabin/
 
 | Version | Date | Changelog |
 | ------- | ---- | --------- |
+| [v1.2.1](verchanglog/v1.2.1.md) | 2026-12-09 | Multi-level folder paths, multi-select member invitations, unified pagination and UI width fixes |
 | [v1.2.0](verchanglog/v1.2.0.md) | 2026-12-09 | Independent team-space quota and admin-only creation, share/trash/version/notification governance, four-format audit export and UI polish |
 | [v1.1.2](verchanglog/v1.1.2.md) | 2026-12-08 | Per-user recent access, last modifier column, extensionless text preview and user edit fix |
 | [v1.1.1](verchanglog/v1.1.1.md) | 2026-12-08 | Default space preference, update-script version detection and deployment docs |

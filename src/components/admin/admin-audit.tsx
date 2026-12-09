@@ -128,7 +128,6 @@ export function AdminAudit() {
               onChange={(next) => {
                 setRange(next);
                 setPage(1);
-                setPageInput("1");
               }}
             />
 
@@ -138,7 +137,6 @@ export function AdminAudit() {
               onChange={(value) => {
                 setActionFilter(value);
                 setPage(1);
-                setPageInput("1");
               }}
               options={[
                 { value: "", label: "全部动作" },

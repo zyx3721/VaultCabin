@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { cn } from "@/lib/cn";
 import { Button } from "./index";
 
@@ -24,15 +24,13 @@ export function Pagination({
   className?: string;
 }) {
   const safeTotalPages = Math.max(1, totalPages);
-  const [pageInput, setPageInput] = useState(String(page));
-
-  useEffect(() => {
-    setPageInput(String(page));
-  }, [page]);
+  // 编辑草稿为 null 时直接展示外部页码，避免用 effect 同步 state 造成级联渲染
+  const [pageDraft, setPageDraft] = useState<string | null>(null);
+  const pageValue = pageDraft ?? String(page);
 
   const goToPage = (next: number) => {
     const clamped = Math.min(safeTotalPages, Math.max(1, Math.floor(next) || 1));
-    setPageInput(String(clamped));
+    setPageDraft(null);
     onPageChange(clamped);
   };
 
@@ -61,12 +59,12 @@ export function Pagination({
         <span className="flex items-center gap-1 tabular-nums">
           第
           <input
-            value={pageInput}
-            onChange={(event) => setPageInput(event.target.value.replace(/[^\d]/g, ""))}
+            value={pageValue}
+            onChange={(event) => setPageDraft(event.target.value.replace(/[^\d]/g, ""))}
             onKeyDown={(event) => {
-              if (event.key === "Enter") goToPage(Number(pageInput));
+              if (event.key === "Enter") goToPage(Number(pageValue));
             }}
-            onBlur={() => goToPage(Number(pageInput))}
+            onBlur={() => goToPage(Number(pageValue))}
             aria-label="跳转页码"
             className="h-7 w-11 rounded-md border border-border bg-surface px-1 text-center text-xs text-foreground focus:border-primary focus:outline-none"
           />
