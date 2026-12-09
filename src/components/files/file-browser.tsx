@@ -1494,7 +1494,8 @@ export function FileBrowser() {
           requiredMark
           value={folderName}
           onChange={(event) => setFolderName(event.target.value)}
-          placeholder="例如：项目资料"
+          placeholder="例如：项目资料 或 项目/资料"
+          hint="支持使用 / 或 \ 创建多级文件夹，已存在的目录会复用"
           autoFocus
           maxLength={255}
           onKeyDown={(event) => {

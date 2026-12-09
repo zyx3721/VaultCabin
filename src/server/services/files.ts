@@ -115,6 +115,19 @@ export function normalizeName(raw: string): string {
   return name;
 }
 
+function parseFolderPath(raw: string): string[] {
+  if (!raw.includes("/") && !raw.includes("\\")) return [normalizeName(raw)];
+
+  const segments = raw.split(/[/\\]/).map((segment) => segment.trim());
+  if (segments.some((segment) => !segment)) {
+    throw Errors.invalid("路径中不能包含空的文件夹名称");
+  }
+  if (segments.length > MAX_FOLDER_DEPTH) {
+    throw Errors.invalid("文件夹层级过深");
+  }
+  return segments.map((segment) => normalizeName(segment));
+}
+
 export async function getFolderOrThrow(
   scope: AccessScope,
   folderId: string,
@@ -679,32 +692,96 @@ export async function createFolder(
   input: { name: string; parentId?: string | null },
 ): Promise<FolderView> {
   assertScopeWrite(scope);
-  const name = normalizeName(input.name);
+  const segments = parseFolderPath(input.name);
   const parentId = input.parentId ?? null;
   if (parentId) await getFolderOrThrow(scope, parentId);
-
-  const finalName = await uniqueItemName(scope, parentId, name);
   const creatorName = await getUserDisplayName(scope.userId);
-  const folder = await prisma.folder.create({
-    data: {
-      ownerId: scope.userId,
-      creatorName,
-      lastModifierName: creatorName,
-      spaceId: scope.spaceId,
-      name: finalName,
-      parentId,
-    },
+
+  if (segments.length === 1) {
+    const finalName = await uniqueItemName(scope, parentId, segments[0]);
+    const folder = await prisma.folder.create({
+      data: {
+        ownerId: scope.userId,
+        creatorName,
+        lastModifierName: creatorName,
+        spaceId: scope.spaceId,
+        name: finalName,
+        parentId,
+      },
+    });
+
+    await audit({
+      userId: scope.userId,
+      action: "folder.create",
+      resourceType: "folder",
+      resourceId: folder.id,
+      metadata: { name: finalName, parentId, spaceId: scope.spaceId },
+    });
+
+    return toFolderView(folder);
+  }
+
+  const createdFolders: FolderRecord[] = [];
+  const lastFolder = await prisma.$transaction(async (tx) => {
+    let currentParentId = parentId;
+    let currentFolder: FolderRecord | null = null;
+
+    for (const name of segments) {
+      const existing = await tx.folder.findFirst({
+        where: {
+          ...scopeWhere(scope),
+          parentId: currentParentId,
+          name,
+          deletedAt: null,
+        },
+      });
+      if (existing) {
+        currentFolder = existing;
+        currentParentId = existing.id;
+        continue;
+      }
+
+      const fileConflict = await tx.file.findFirst({
+        where: {
+          ...scopeWhere(scope),
+          folderId: currentParentId,
+          name,
+          deletedAt: null,
+        },
+        select: { id: true },
+      });
+      if (fileConflict) throw Errors.invalid(`路径中已存在同名文件：${name}`);
+
+      const folder = await tx.folder.create({
+        data: {
+          ownerId: scope.userId,
+          creatorName,
+          lastModifierName: creatorName,
+          spaceId: scope.spaceId,
+          name,
+          parentId: currentParentId,
+        },
+      });
+      createdFolders.push(folder);
+      currentFolder = folder;
+      currentParentId = folder.id;
+    }
+
+    if (!currentFolder) throw Errors.invalid("请输入文件夹名称");
+    return currentFolder;
   });
 
-  await audit({
-    userId: scope.userId,
-    action: "folder.create",
-    resourceType: "folder",
-    resourceId: folder.id,
-    metadata: { name: finalName, parentId, spaceId: scope.spaceId },
-  });
+  for (const folder of createdFolders) {
+    await audit({
+      userId: scope.userId,
+      action: "folder.create",
+      resourceType: "folder",
+      resourceId: folder.id,
+      metadata: { name: folder.name, parentId: folder.parentId, spaceId: scope.spaceId },
+    });
+  }
 
-  return toFolderView(folder);
+  return toFolderView(lastFolder);
 }
 
 async function isDescendant(
