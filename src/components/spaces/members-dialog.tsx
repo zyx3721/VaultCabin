@@ -1,6 +1,6 @@
 "use client";
 
-import { Trash2, UserPlus, Users } from "lucide-react";
+import { Check, ChevronDown, Trash2, UserPlus, Users, X } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import useSWR from "swr";
 import {
@@ -52,6 +52,7 @@ export function MembersDialog({
     api.get,
   );
   const [email, setEmail] = useState("");
+  const [selected, setSelected] = useState<SpaceMemberCandidateView[]>([]);
   const [role, setRole] = useState<MemberRole>("viewer");
   const [inviting, setInviting] = useState(false);
   const [pendingRemove, setPendingRemove] = useState<string | null>(null);
@@ -78,13 +79,13 @@ export function MembersDialog({
   const { data: candidateData, isLoading: candidatesLoading } = useSWR<{
     users: SpaceMemberCandidateView[];
   }>(
-    canManage && searchTerm.length > 0
+    canManage && candidateOpen
       ? `/api/spaces/${space.id}/members/candidates?query=${encodeURIComponent(searchTerm)}`
       : null,
     api.get,
   );
   const candidates = candidateData?.users ?? [];
-  const showCandidates = canManage && candidateOpen && email.trim().length > 0;
+  const showPanel = canManage && candidateOpen;
 
   useEffect(() => {
     if (!candidateOpen) return;
@@ -97,14 +98,21 @@ export function MembersDialog({
     return () => document.removeEventListener("mousedown", handler);
   }, [candidateOpen]);
 
-  const selectCandidate = (candidate: SpaceMemberCandidateView) => {
-    setEmail(candidate.email);
-    setCandidateOpen(false);
-    setActiveCandidate(-1);
+  const toggleCandidate = (candidate: SpaceMemberCandidateView) => {
+    setSelected((current) =>
+      current.some((item) => item.id === candidate.id)
+        ? current.filter((item) => item.id !== candidate.id)
+        : [...current, candidate],
+    );
+    setCandidateOpen(true);
+  };
+
+  const removeCandidate = (candidate: SpaceMemberCandidateView) => {
+    setSelected((current) => current.filter((item) => item.id !== candidate.id));
   };
 
   const handleEmailKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (!showCandidates) return;
+    if (!showPanel) return;
     if (event.key === "ArrowDown") {
       event.preventDefault();
       setActiveCandidate((index) => Math.min(index + 1, candidates.length - 1));
@@ -114,7 +122,7 @@ export function MembersDialog({
     } else if (event.key === "Enter") {
       if (activeCandidate >= 0 && candidates[activeCandidate]) {
         event.preventDefault();
-        selectCandidate(candidates[activeCandidate]);
+        toggleCandidate(candidates[activeCandidate]);
       }
     } else if (event.key === "Escape") {
       setCandidateOpen(false);
@@ -123,21 +131,48 @@ export function MembersDialog({
   };
 
   const invite = async () => {
-    const address = email.trim();
-    if (!address) {
-      toast.error("请输入成员邮箱");
+    const addresses =
+      selected.length > 0
+        ? selected.map((candidate) => candidate.email)
+        : [email.trim()].filter(Boolean);
+    if (addresses.length === 0) {
+      toast.error("请选择或输入要邀请的成员");
       return;
     }
+
     setInviting(true);
     try {
-      await api.post(`/api/spaces/${space.id}/members`, { email: address, role });
-      toast.success("成员已添加");
-      setEmail("");
-      setRole("viewer");
-      setCandidateOpen(false);
-      await mutate();
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "添加失败");
+      const results = await Promise.allSettled(
+        addresses.map((address) =>
+          api.post(`/api/spaces/${space.id}/members`, { email: address, role }),
+        ),
+      );
+      const failed = results.filter((result) => result.status === "rejected");
+      const succeeded = results.length - failed.length;
+
+      if (succeeded > 0) {
+        toast.success(`已添加 ${succeeded} 名成员`);
+        const failedEmails = new Set(
+          addresses.filter((_, index) => results[index]?.status === "rejected"),
+        );
+        setSelected((current) =>
+          current.filter((candidate) => failedEmails.has(candidate.email)),
+        );
+        setEmail("");
+        if (failed.length === 0) {
+          setRole("viewer");
+          setCandidateOpen(false);
+        }
+        await mutate();
+      }
+      if (failed.length > 0) {
+        const firstFailure = failed[0];
+        const reason =
+          firstFailure?.status === "rejected" && firstFailure.reason instanceof Error
+            ? firstFailure.reason.message
+            : "添加失败";
+        toast.error(`${failed.length} 名成员添加失败：${reason}`);
+      }
     } finally {
       setInviting(false);
     }
@@ -190,7 +225,7 @@ export function MembersDialog({
         {canManage ? (
           <form
             noValidate
-            className="flex flex-col gap-2 rounded-lg border border-border bg-surface-muted/40 p-3 sm:flex-row sm:items-end"
+            className="flex flex-col gap-2 rounded-lg border border-border bg-surface-muted/40 p-3 sm:flex-row sm:items-start"
             onSubmit={(event) => {
               event.preventDefault();
               void invite();
@@ -205,16 +240,42 @@ export function MembersDialog({
                 type="text"
                 inputMode="email"
                 autoComplete="off"
-                placeholder="输入已注册用户的邮箱或姓名"
+                placeholder={
+                  selected.length > 0
+                    ? "继续输入以筛选更多成员"
+                    : "输入已注册用户的邮箱或姓名"
+                }
                 value={email}
                 role="combobox"
                 aria-autocomplete="list"
-                aria-expanded={showCandidates}
-                aria-controls="space-member-candidates"
+                aria-expanded={showPanel}
+                aria-controls={
+                  showPanel && candidates.length > 0 ? "space-member-candidates" : undefined
+                }
                 aria-activedescendant={
                   activeCandidate >= 0 && candidates[activeCandidate]
                     ? `space-member-candidate-${candidates[activeCandidate].id}`
                     : undefined
+                }
+                rightSlot={
+                  <button
+                    type="button"
+                    aria-label={showPanel ? "收起成员候选" : "展开成员候选"}
+                    aria-expanded={showPanel}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => {
+                      setCandidateOpen((open) => !open);
+                      setActiveCandidate(-1);
+                    }}
+                    className="flex size-8 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-muted hover:text-foreground"
+                  >
+                    <ChevronDown
+                      className={cn(
+                        "size-4 transition-transform duration-200",
+                        showPanel ? "rotate-180" : "",
+                      )}
+                    />
+                  </button>
                 }
                 onChange={(event) => {
                   setEmail(event.target.value);
@@ -235,65 +296,112 @@ export function MembersDialog({
                 }}
                 onKeyDown={handleEmailKeyDown}
               />
-              {showCandidates ? (
-                <div className="absolute top-full z-30 mt-1 max-h-56 w-full overflow-y-auto rounded-lg border border-border bg-surface py-1 shadow-lg">
+              {selected.length > 0 ? (
+                <div className="mt-1.5 flex flex-wrap gap-1">
+                  {selected.map((candidate) => (
+                    <span
+                      key={candidate.id}
+                      className="inline-flex max-w-full items-center gap-1 rounded-full bg-primary-soft px-2 py-0.5 text-xs text-primary"
+                    >
+                      <span className="truncate" title={candidate.email}>
+                        {candidate.name}
+                      </span>
+                      <button
+                        type="button"
+                        aria-label={`移除 ${candidate.name}`}
+                        onClick={() => removeCandidate(candidate)}
+                        className="rounded-full p-0.5 transition-colors hover:bg-primary/15"
+                      >
+                        <X className="size-3" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              ) : null}
+              {showPanel ? (
+                <div className="absolute top-full z-30 mt-1 max-h-84 w-full overflow-y-auto rounded-lg border border-border bg-surface py-1 shadow-lg">
                   {candidatesLoading ? (
-                    <p className="px-3 py-2 text-xs text-muted">正在搜索…</p>
+                    <p className="px-3 py-2 text-xs text-muted">
+                      {email.trim() ? "正在搜索…" : "正在加载…"}
+                    </p>
                   ) : candidates.length === 0 ? (
                     <p className="px-3 py-2 text-xs text-muted">
-                      未找到匹配的已注册用户
+                      {email.trim() ? "未找到匹配的已注册用户" : "暂无可邀请的成员"}
                     </p>
                   ) : (
                     <ul
                       id="space-member-candidates"
                       role="listbox"
                       aria-label="匹配的已注册用户"
+                      aria-multiselectable="true"
                     >
-                      {candidates.map((candidate, index) => (
-                        <li
-                          key={candidate.id}
-                          id={`space-member-candidate-${candidate.id}`}
-                          role="option"
-                          aria-selected={index === activeCandidate}
-                          className={cn(
-                            "flex cursor-pointer items-center gap-2 px-3 py-2 transition-colors",
-                            index === activeCandidate
-                              ? "bg-primary-soft/70"
-                              : "hover:bg-surface-muted/70",
-                          )}
-                          onMouseEnter={() => setActiveCandidate(index)}
-                          onMouseDown={(event) => event.preventDefault()}
-                          onClick={() => selectCandidate(candidate)}
-                        >
-                          <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary-soft text-xs font-semibold text-primary">
-                            {candidate.name.slice(0, 1).toUpperCase()}
-                          </span>
-                          <span className="min-w-0 flex-1">
-                            <span className="block truncate text-sm font-medium text-foreground">
-                              {candidate.name}
+                      {candidates.map((candidate, index) => {
+                        const isSelected = selected.some(
+                          (item) => item.id === candidate.id,
+                        );
+                        return (
+                          <li
+                            key={candidate.id}
+                            id={`space-member-candidate-${candidate.id}`}
+                            role="option"
+                            aria-selected={isSelected}
+                            className={cn(
+                              "flex cursor-pointer items-center gap-2 px-3 py-2 transition-colors",
+                              index === activeCandidate
+                                ? "bg-primary-soft/70"
+                                : "hover:bg-surface-muted/70",
+                            )}
+                            onMouseEnter={() => setActiveCandidate(index)}
+                            onMouseDown={(event) => event.preventDefault()}
+                            onClick={() => toggleCandidate(candidate)}
+                          >
+                            <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary-soft text-xs font-semibold text-primary">
+                              {candidate.name.slice(0, 1).toUpperCase()}
                             </span>
-                            <span className="block truncate text-xs text-muted">
-                              {candidate.email}
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-sm font-medium text-foreground">
+                                {candidate.name}
+                              </span>
+                              <span className="block truncate text-xs text-muted">
+                                {candidate.email}
+                              </span>
                             </span>
-                          </span>
-                        </li>
-                      ))}
+                            <span
+                              className={cn(
+                                "flex size-4 shrink-0 items-center justify-center rounded border transition-colors",
+                                isSelected
+                                  ? "border-primary bg-primary text-white"
+                                  : "border-border",
+                              )}
+                            >
+                              {isSelected ? <Check className="size-3" /> : null}
+                            </span>
+                          </li>
+                        );
+                      })}
                     </ul>
                   )}
                 </div>
               ) : null}
             </div>
-            <SelectMenu
-              ariaLabel="成员角色"
-              value={role}
-              options={SPACE_MEMBER_ROLE_OPTIONS}
-              onChange={(value) => setRole(value as MemberRole)}
-              className="h-10 sm:w-28"
-            />
-            <Button variant="primary" type="submit" loading={inviting}>
-              <UserPlus className="size-4" />
-              添加
-            </Button>
+            <div className="flex items-center gap-2 sm:pt-[1.625rem]">
+              <SelectMenu
+                ariaLabel="成员角色"
+                value={role}
+                options={SPACE_MEMBER_ROLE_OPTIONS}
+                onChange={(value) => setRole(value as MemberRole)}
+                className="h-10 sm:w-28"
+              />
+              <Button
+                variant="primary"
+                type="submit"
+                loading={inviting}
+                disabled={selected.length === 0 && email.trim().length === 0}
+              >
+                <UserPlus className="size-4" />
+                添加{selected.length > 0 ? `（${selected.length}）` : ""}
+              </Button>
+            </div>
           </form>
         ) : (
           <p className="text-xs text-muted">

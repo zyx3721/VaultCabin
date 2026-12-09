@@ -4,7 +4,7 @@ import { apiRoute, ok } from "@/server/http/response";
 import { searchSpaceMemberCandidates } from "@/server/services/spaces";
 
 const schema = z.object({
-  query: z.string().trim().min(1, "请输入邮箱或姓名").max(64, "搜索内容过长"),
+  query: z.string().trim().max(64, "搜索内容过长"),
 });
 
 export const GET = apiRoute(

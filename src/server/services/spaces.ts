@@ -268,7 +268,6 @@ export async function searchSpaceMemberCandidates(
   assertScopeManage(scope);
 
   const keyword = query.trim();
-  if (!keyword) return [];
 
   const [space, members] = await Promise.all([
     getSpaceOrThrow(spaceId),
@@ -283,14 +282,19 @@ export async function searchSpaceMemberCandidates(
     where: {
       status: "active",
       id: { notIn: excludedUserIds },
-      OR: [
-        { email: { contains: keyword, mode: "insensitive" } },
-        { name: { contains: keyword, mode: "insensitive" } },
-      ],
+      ...(keyword
+        ? {
+            OR: [
+              { email: { contains: keyword, mode: "insensitive" } },
+              { name: { contains: keyword, mode: "insensitive" } },
+            ],
+          }
+        : {}),
     },
     select: { id: true, email: true, name: true },
     orderBy: [{ email: "asc" }],
-    take: Math.min(20, Math.max(1, limit)),
+    // 空查询展示全部可选成员，保留上限避免超大列表；输入关键词时仍按搜索结果截断。
+    take: keyword ? Math.min(20, Math.max(1, limit)) : 100,
   });
 }
 
