@@ -2,7 +2,7 @@
 
 本文档介绍在已安装 PostgreSQL 的 Linux 服务器上，使用 GitHub Release 提供的 standalone 应用包部署 VaultCabin 的完整流程。
 
-适用版本：v1.2.1 及后续采用相同打包结构的版本。
+适用版本：v1.2.2 及后续采用相同打包结构的版本。
 
 ## 1. 部署方式说明
 
@@ -40,7 +40,7 @@ node -v
 mkdir -p /data/vaultcabin
 cd /data/vaultcabin
 
-VERSION=1.2.1
+VERSION=1.2.2
 BASE=https://github.com/zyx3721/VaultCabin/releases/download/v${VERSION}
 
 curl -LO ${BASE}/vaultcabin-${VERSION}.tar.gz
@@ -65,7 +65,7 @@ tar -xzf vaultcabin-db-init-${VERSION}.tar.gz -C db-init --strip-components=1
 if [ -f app/VERSION ]; then
   cp app/VERSION VERSION
 else
-  echo "v1.2.1" > VERSION
+  echo "v1.2.2" > VERSION
 fi
 ```
 
@@ -775,7 +775,7 @@ docker run -d \
   -e AUTH_SECRET=你的随机密钥 \
   -e RUN_DB_INIT=true \
   -v /data/vaultcabin/data/storage:/app/storage \
-  registry.cn-shenzhen.aliyuncs.com/zyx3721/vaultcabin:1.2.1
+  registry.cn-shenzhen.aliyuncs.com/zyx3721/vaultcabin:1.2.2
 ```
 
 首次启动可使用 `RUN_DB_INIT=true` 自动初始化，完成后删除该环境变量并重建容器。
