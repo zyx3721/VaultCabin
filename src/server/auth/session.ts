@@ -1,10 +1,10 @@
 import { SignJWT, jwtVerify } from "jose";
 import { cookies } from "next/headers";
+import { SESSION_COOKIE_MAX_AGE_SECONDS, SESSION_TTL_SECONDS } from "@/server/config/session-ttl";
 import { prisma } from "@/server/db/client";
 import { Errors } from "@/server/http/errors";
 
 export const SESSION_COOKIE = "vaultcabin_session";
-const SESSION_TTL_SECONDS = 60 * 60 * 24; // 1 天
 export const SHARE_TTL_SECONDS = 60 * 60 * 24; // 分享访问令牌 1 天
 
 export type SessionUser = {
@@ -41,6 +41,9 @@ export async function verifySessionToken(
   try {
     const { payload } = await jwtVerify(token, getSecret());
     if (payload.scope !== "session" || typeof payload.sub !== "string") return null;
+    if (typeof payload.iat !== "number") return null;
+    // 旧 token 的 exp 可能仍为 24 小时，按 iat 统一执行当前空闲超时策略。
+    if (Math.floor(Date.now() / 1000) - payload.iat > SESSION_TTL_SECONDS) return null;
     return {
       userId: payload.sub,
       version: typeof payload.v === "number" ? payload.v : 0,
@@ -48,6 +51,12 @@ export async function verifySessionToken(
   } catch {
     return null;
   }
+}
+
+async function findSessionUser(userId: string, version: number) {
+  const user = await prisma.user.findUnique({ where: { id: userId } });
+  if (!user || user.status !== "active" || user.tokenVersion !== version) return null;
+  return user;
 }
 
 export async function getSessionUser(): Promise<SessionUser | null> {
@@ -58,9 +67,8 @@ export async function getSessionUser(): Promise<SessionUser | null> {
   const session = await verifySessionToken(token);
   if (!session) return null;
 
-  const user = await prisma.user.findUnique({ where: { id: session.userId } });
-  if (!user || user.status !== "active") return null;
-  if (user.tokenVersion !== session.version) return null;
+  const user = await findSessionUser(session.userId, session.version);
+  if (!user) return null;
 
   return {
     id: user.id,
@@ -96,8 +104,28 @@ export async function setSessionCookie(
     httpOnly: true,
     sameSite: "lax",
     path: "/",
-    maxAge: SESSION_TTL_SECONDS,
+    maxAge: SESSION_COOKIE_MAX_AGE_SECONDS,
   });
+}
+
+export async function renewSessionCookie(): Promise<boolean> {
+  const store = await cookies();
+  const token = store.get(SESSION_COOKIE)?.value;
+  if (!token) return false;
+
+  const session = await verifySessionToken(token);
+  if (!session) return false;
+
+  const user = await findSessionUser(session.userId, session.version);
+  if (!user) return false;
+
+  await setSessionCookie(user.id, user.tokenVersion);
+  return true;
+}
+
+export async function hasSessionCookie(): Promise<boolean> {
+  const store = await cookies();
+  return Boolean(store.get(SESSION_COOKIE)?.value);
 }
 
 export async function clearSessionCookie(): Promise<void> {

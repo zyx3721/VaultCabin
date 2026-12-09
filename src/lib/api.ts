@@ -13,7 +13,7 @@ function redirectToLogin(): void {
   if (typeof window === "undefined") return;
   if (window.location.pathname === "/login") return;
   const next = `${window.location.pathname}${window.location.search}`;
-  window.location.replace(`/login?next=${encodeURIComponent(next)}`);
+  window.location.replace(`/login?reason=expired&next=${encodeURIComponent(next)}`);
 }
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {

@@ -119,7 +119,7 @@ VaultCabin 面向内网私有部署，目标不是做一个公开网盘，而是
 - **预览** — 图片、视频、音频、PDF、Markdown、代码与 Office 文件；Markdown 支持 H1-H6、emoji 短码、公式、代码高亮和源码切换；PDF/图片支持界面内最大化。
 - **在线编辑** — 文本、Markdown、代码、JSON、CSV 等文本文件可直接编辑并保存为新版本；Markdown 提供左右分栏、同步滚动和格式工具栏。
 - **Office** — 浏览器端可预览 DOCX/XLS/XLSX/PPTX；部署 OnlyOffice 后支持 DOC/DOCX/XLS/XLSX/PPT/PPTX 高保真预览和在线编辑。
-- **账号与认证** — 用户名/邮箱登录、邮箱修改、AD/LDAP、企业微信直连或统一认证中心、SMTP 找回密码；会话 1 天，禁用用户和改密会立即失效。
+- **账号与认证** — 用户名/邮箱登录、邮箱修改、AD/LDAP、企业微信直连或统一认证中心、SMTP 找回密码；登录会话空闲 12 小时过期（可通过 `SESSION_TTL_HOURS` 调整），禁用用户和改密会立即失效。
 - **管理后台** — 用户与配额、团队空间创建与容量分配、角色与状态、操作审计、认证配置、分享趋势和存储概览。
 - **回收站** — 软删除、原位置恢复、永久删除、清空；永久删除会释放 Blob 引用和所在作用域（个人或团队空间）配额。
 
@@ -238,6 +238,7 @@ pnpm dev       # Prisma Client 缺失时会自动生成
 | `DB_HOST` / `DB_PORT` / `DB_NAME` | PostgreSQL 连接 | — |
 | `DB_USER` / `DB_PASSWORD` / `DB_SSLMODE` | PostgreSQL 账号与 SSL | — |
 | `AUTH_SECRET` | JWT 与会话加密密钥，生产必须修改 | 开发占位值 |
+| `SESSION_TTL_HOURS` | 登录会话空闲超时（小时），支持小数 | `12` |
 | `STORAGE_ROOT` | Blob 存储根目录 | `./storage` |
 | `MAX_UPLOAD_SIZE` | 单文件上限，支持 `k/m/g/t` | `5g` |
 | `TRASH_RETENTION_DAYS` | 回收站保留天数 | `30` |
@@ -278,6 +279,7 @@ docker compose -f deploy/docker-compose.yml exec vaultcabin node /app/db-init.mj
 | `DB_USER` / `DB_PASSWORD` / `DB_SSLMODE` | `postgres` / `replace-me` / `disable` | 数据库账号与 SSL |
 | `DATABASE_URL` | 空 | 显式连接串，设置后优先于 `DB_*` |
 | `AUTH_SECRET` | 空 | JWT 与会话加密密钥，生产必须设置 |
+| `SESSION_TTL_HOURS` | `12` | 登录会话空闲超时（小时），修改后重启生效 |
 | `STORAGE_ROOT` | `/app/storage` | 容器内 Blob 存储目录 |
 | `MAX_UPLOAD_SIZE` | `10g` | 单文件上限，支持 `k/m/g/t` |
 | `RUN_DB_INIT` | `false` | 设为 `true` 时启动前执行数据库初始化 |
@@ -444,7 +446,7 @@ OnlyOffice 需要 Docker 和额外内存；未启用时自动回退浏览器端�
 
 除公开分享和登录相关接口外，所有 API 都要求登录 Cookie。主要分组：
 
-- `/api/auth/*`：登录、会话、邮箱、密码、企业微信、统一认证中心
+- `/api/auth/*`：登录、会话续期、邮箱、密码、企业微信、统一认证中心
 - `/api/files/*`、`/api/folders/*`：文件、文件夹、版本（列表、回滚、历史版本下载/删除，按 `MAX_FILE_VERSIONS` 自动清理最旧版本）、预览、下载、内容编辑；新建文件夹支持在名称中通过 `/` 或 `\` 指定多级路径
 - `/api/uploads/*`：分片上传初始化、分片、完成与取消
 - `/api/share/*`、`/api/shares/*`：公开分享与分享管理（`GET /api/shares` 与空间分享列表支持 `page/pageSize` 分页并返回访问量、最近访问时间；`PATCH /api/shares/:id` 可续期、调整下载上限、重置次数或重新生成提取码；`DELETE /api/shares/:id` 允许创建者、所属空间拥有者/管理员或系统管理员取消）
@@ -489,7 +491,7 @@ PostgreSQL 是唯一结构来源，Prisma schema 位于 `prisma/schema.prisma`�
 
 **会话多久过期？**
 
-登录会话 1 天；分享访问令牌 1 天；修改密码或管理员禁用账号后旧会话立即失效。
+登录会话空闲 12 小时过期（由 `SESSION_TTL_HOURS` 控制）；分享访问令牌 1 天；修改密码或管理员禁用账号后旧会话立即失效。
 
 **数据怎么备份？**
 

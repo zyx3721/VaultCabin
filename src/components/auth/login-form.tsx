@@ -33,7 +33,13 @@ const QUERY_ERRORS: Record<string, string> = {
   wecom_bind_session: "绑定会话已失效，请重新登录后在设置中绑定。",
 };
 
-export function LoginForm({ methods }: { methods: PublicAuthMethods }) {
+export function LoginForm({
+  methods,
+  sessionExpired = false,
+}: {
+  methods: PublicAuthMethods;
+  sessionExpired?: boolean;
+}) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [method, setMethod] = useState<LoginMethod>("local");
@@ -246,6 +252,15 @@ export function LoginForm({ methods }: { methods: PublicAuthMethods }) {
                   ? "使用企业微信扫码登录"
                   : "使用用户名或邮箱登录"}
             </p>
+
+            {sessionExpired || searchParams.get("reason") === "expired" ? (
+              <div
+                className="mt-4 rounded-lg border border-warning/30 bg-warning-soft px-3 py-2 text-sm text-warning"
+                role="alert"
+              >
+                登录会话已过期，请重新登录
+              </div>
+            ) : null}
 
             {showMethodPicker ? (
               <div className="mt-5 flex flex-wrap gap-1 rounded-lg bg-surface-muted p-1">

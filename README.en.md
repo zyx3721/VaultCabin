@@ -119,7 +119,7 @@ User and quota management, team space management, 7-day share visit/download tre
 - **Preview** — images, video, audio, PDF, Markdown, code and Office files. Markdown supports H1-H6, emoji shortcodes, math, syntax highlighting and source mode. PDF/images support in-app maximize.
 - **Editing** — text, Markdown, code, JSON and CSV files with versioned saves. Markdown provides a split editor, scroll sync and formatting toolbar.
 - **Office** — browser preview for DOCX/XLS/XLSX/PPTX; optional OnlyOffice adds high-fidelity DOC/DOCX/XLS/XLSX/PPT/PPTX preview and online editing.
-- **Accounts and authentication** — username/email login, email change, AD/LDAP, WeCom direct or unified auth center, SMTP password reset. Sessions last 1 day; disabled users and password changes invalidate old sessions.
+- **Accounts and authentication** — username/email login, email change, AD/LDAP, WeCom direct or unified auth center, SMTP password reset. Sessions expire after 12 hours of inactivity (configurable via `SESSION_TTL_HOURS`); disabled users and password changes invalidate old sessions.
 - **Admin** — users and quotas, team-space creation and capacity allocation, roles/status, audit logs, authentication settings, share trends and storage overview.
 - **Trash** — soft delete, restore, permanent delete and empty trash. Permanent delete releases Blob references and the owning scope's quota (personal or team space).
 
@@ -239,6 +239,7 @@ Blobs, the database, `.env`, and application source are never removed. See [`scr
 | `DB_HOST` / `DB_PORT` / `DB_NAME` | PostgreSQL connection | — |
 | `DB_USER` / `DB_PASSWORD` / `DB_SSLMODE` | PostgreSQL credentials / SSL | — |
 | `AUTH_SECRET` | JWT and secret-encryption key; change in production | dev placeholder |
+| `SESSION_TTL_HOURS` | Session idle timeout in hours; decimals allowed | `12` |
 | `STORAGE_ROOT` | Blob storage root | `./storage` |
 | `MAX_UPLOAD_SIZE` | Max file size (`k/m/g/t`) | `5g` |
 | `TRASH_RETENTION_DAYS` | Trash retention in days | `30` |
@@ -279,6 +280,7 @@ Environment variables:
 | `DB_USER` / `DB_PASSWORD` / `DB_SSLMODE` | `postgres` / `replace-me` / `disable` | Database credentials and SSL |
 | `DATABASE_URL` | empty | Explicit connection string, takes precedence over `DB_*` |
 | `AUTH_SECRET` | empty | JWT and session encryption secret; required in production |
+| `SESSION_TTL_HOURS` | `12` | Session idle timeout in hours; restart to apply |
 | `STORAGE_ROOT` | `/app/storage` | Blob storage directory inside the container |
 | `MAX_UPLOAD_SIZE` | `10g` | Max file size (`k/m/g/t`) |
 | `RUN_DB_INIT` | `false` | Run database initialization before starting when `true` |
@@ -445,7 +447,7 @@ All resource APIs enforce scope in the service layer. Hiding UI entries is a UX 
 
 Except for public sharing and login endpoints, APIs require a session cookie. Main groups:
 
-- `/api/auth/*` — login, session, email, password, WeCom, unified auth center
+- `/api/auth/*` — login, session refresh, email, password, WeCom, unified auth center
 - `/api/files/*`, `/api/folders/*` — files, folders, versions (list, restore, history download/delete, oldest pruned per `MAX_FILE_VERSIONS`), preview, download, text editing; folder creation accepts `/` or `\` in the name to create nested folders
 - `/api/uploads/*` — chunked upload init, chunks, complete and cancel
 - `/api/share/*`, `/api/shares/*` — public sharing and share management (`GET /api/shares` and space share lists support `page/pageSize` and return view counts and last-access time; `PATCH /api/shares/:id` renews, changes the download limit, resets the count or regenerates the access code; `DELETE /api/shares/:id` is allowed for the creator, the owning space's owner/admin or a system admin)
@@ -490,7 +492,7 @@ Browser preview is a lightweight parser; complex text boxes, WordArt and legacy 
 
 **How long do sessions last?**
 
-Login sessions and share access tokens both last 1 day. Password changes and administrator-disabled accounts invalidate old sessions immediately.
+Login sessions expire after 12 hours of inactivity (set by `SESSION_TTL_HOURS`); share access tokens last 1 day. Password changes and administrator-disabled accounts invalidate old sessions immediately.
 
 **How should data be backed up?**
 

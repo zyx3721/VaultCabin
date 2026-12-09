@@ -108,6 +108,8 @@ DB_PASSWORD=你的数据库密码
 DB_SSLMODE=disable
 
 AUTH_SECRET=替换为足够随机的长字符串
+# 可选：登录会话空闲超时（小时，默认 12；支持小数）
+# SESSION_TTL_HOURS=12
 STORAGE_ROOT=/data/vaultcabin/data/storage
 MAX_UPLOAD_SIZE=10g
 
@@ -126,6 +128,7 @@ openssl rand -base64 32
 说明：
 
 - `STORAGE_ROOT` 必须是绝对路径，并保证运行用户可读写。
+- `SESSION_TTL_HOURS` 控制登录会话空闲超时，默认 12 小时；支持小数，修改后需重启应用生效。
 - `SEED_ADMIN_*` 只在首次初始化时生效。
 - 生产环境不要使用默认初始密码。
 - 如 PostgreSQL 启用了 SSL，将 `DB_SSLMODE` 改为 `require` 或实际使用的模式。
