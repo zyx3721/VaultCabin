@@ -3,6 +3,7 @@
 import { FileIcon } from "@/components/files/file-icon";
 import { Badge, Button, EmptyState, Modal, Skeleton } from "@/components/ui";
 import { ErrorState } from "@/components/ui/error-state";
+import { Pagination } from "@/components/ui/pagination";
 import { SelectMenu } from "@/components/ui/select-menu";
 import { Tooltip } from "@/components/ui/tooltip";
 import { PathTooltipContent } from "@/components/ui/path-tooltip-content";
@@ -354,29 +355,13 @@ export function TrashView() {
               ))}
             </tbody>
           </table>
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-3 text-xs text-muted">
-            <span>
-              第 {data?.page ?? page} / {totalPages} 页，共 {total} 项
-            </span>
-            <div className="flex items-center gap-2">
-              <Button
-                variant="secondary"
-                size="sm"
-                disabled={page <= 1}
-                onClick={() => setPage((current) => Math.max(1, current - 1))}
-              >
-                上一页
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                disabled={page >= totalPages}
-                onClick={() => setPage((current) => current + 1)}
-              >
-                下一页
-              </Button>
-            </div>
-          </div>
+          <Pagination
+            page={page}
+            totalPages={totalPages}
+            total={total}
+            unit="个待删除文件"
+            onPageChange={setPage}
+          />
         </div>
       )}
 

@@ -10,6 +10,7 @@ import {
   Modal,
   Skeleton,
 } from "@/components/ui";
+import { Pagination } from "@/components/ui/pagination";
 import { SelectMenu } from "@/components/ui/select-menu";
 import { useToast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
@@ -47,7 +48,7 @@ export function MembersDialog({
   const toast = useToast();
   const [page, setPage] = useState(1);
   const { data, isLoading, mutate } = useSWR<MembersResponse>(
-    `/api/spaces/${space.id}/members?page=${page}&pageSize=20`,
+    `/api/spaces/${space.id}/members?page=${page}&pageSize=10`,
     api.get,
   );
   const [email, setEmail] = useState("");
@@ -67,7 +68,7 @@ export function MembersDialog({
   const members = data?.members ?? [];
   const displayMembers = owner ? [owner, ...members] : members;
   const totalMembers = (data?.total ?? 0) + (owner ? 1 : 0);
-  const totalPages = Math.max(1, Math.ceil((data?.total ?? 0) / (data?.pageSize ?? 20)));
+  const totalPages = Math.max(1, Math.ceil((data?.total ?? 0) / (data?.pageSize ?? 10)));
 
   useEffect(() => {
     const timer = window.setTimeout(() => setSearchTerm(email.trim()), 200);
@@ -378,29 +379,14 @@ export function MembersDialog({
               );
             })}
           </ul>
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-3 py-2 text-xs text-muted">
-            <span>
-              共 {totalMembers} 名成员，第 {data?.page ?? page} / {totalPages} 页
-            </span>
-            <div className="flex items-center gap-2">
-              <Button
-                variant="secondary"
-                size="sm"
-                disabled={page <= 1}
-                onClick={() => setPage((current) => Math.max(1, current - 1))}
-              >
-                上一页
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                disabled={page >= totalPages}
-                onClick={() => setPage((current) => current + 1)}
-              >
-                下一页
-              </Button>
-            </div>
-          </div>
+          <Pagination
+            className="px-3 py-2"
+            page={data?.page ?? page}
+            totalPages={totalPages}
+            total={totalMembers}
+            unit="名成员"
+            onPageChange={setPage}
+          />
           </>
         )}
 

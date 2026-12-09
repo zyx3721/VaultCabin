@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import useSWR from "swr";
 import { Badge, Button, EmptyState, Modal, Skeleton } from "@/components/ui";
 import { ErrorState } from "@/components/ui/error-state";
+import { Pagination } from "@/components/ui/pagination";
 import { SelectMenu } from "@/components/ui/select-menu";
 import { Tooltip } from "@/components/ui/tooltip";
 import { PathTooltipContent } from "@/components/ui/path-tooltip-content";
@@ -410,37 +411,16 @@ export function SharesView() {
               </tbody>
             </table>
           </div>
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-3 text-xs text-muted">
-            <span>
-              第 {activePage} / {totalPages} 页
-            </span>
-            <div className="flex items-center gap-2">
-              <Button
-                variant="secondary"
-                size="sm"
-                disabled={activePage <= 1}
-                onClick={() =>
-                  activeTab === "mine"
-                    ? setMinePage((current) => Math.max(1, current - 1))
-                    : setSpacePage((current) => Math.max(1, current - 1))
-                }
-              >
-                上一页
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                disabled={activePage >= totalPages}
-                onClick={() =>
-                  activeTab === "mine"
-                    ? setMinePage((current) => current + 1)
-                    : setSpacePage((current) => current + 1)
-                }
-              >
-                下一页
-              </Button>
-            </div>
-          </div>
+          <Pagination
+            page={activePage}
+            totalPages={totalPages}
+            total={activeTotal}
+            unit="个分享"
+            onPageChange={(next) => {
+              if (activeTab === "mine") setMinePage(next);
+              else setSpacePage(next);
+            }}
+          />
         </div>
       )}
 

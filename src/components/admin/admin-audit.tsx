@@ -13,6 +13,7 @@ import {
   type DateTimeRange,
 } from "@/components/ui/date-range-picker";
 import { SelectMenu } from "@/components/ui/select-menu";
+import { Pagination } from "@/components/ui/pagination";
 import { useToast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
 import { formatDate, formatIp } from "@/lib/format";
@@ -34,7 +35,6 @@ export function AdminAudit() {
   const [auditSearch, setAuditSearch] = useState("");
   const [auditQuery, setAuditQuery] = useState("");
   const [range, setRange] = useState<DateTimeRange>(EMPTY_DATE_TIME_RANGE);
-  const [pageInput, setPageInput] = useState("1");
   const [detail, setDetail] = useState<AuditLogRow | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [clearOpen, setClearOpen] = useState(false);
@@ -71,19 +71,12 @@ export function AdminAudit() {
     const timer = window.setTimeout(() => {
       setAuditQuery(auditSearch.trim());
       setPage(1);
-      setPageInput("1");
     }, 300);
     return () => window.clearTimeout(timer);
   }, [auditSearch]);
 
   const auditRows = auditData?.rows ?? [];
   const totalPages = auditData ? Math.max(1, Math.ceil(auditData.total / auditData.pageSize)) : 1;
-
-  const goToPage = (next: number) => {
-    const clamped = Math.min(totalPages, Math.max(1, Math.floor(next) || 1));
-    setPage(clamped);
-    setPageInput(String(clamped));
-  };
 
   const clearLogs = async () => {
     setClearing(true);
@@ -94,7 +87,6 @@ export function AdminAudit() {
       toast.success(`已清空 ${result.deleted} 条审计日志`);
       setClearOpen(false);
       setPage(1);
-      setPageInput("1");
       await mutateAudit();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "清空审计日志失败");
@@ -251,52 +243,14 @@ export function AdminAudit() {
           </div>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-2.5 text-xs text-muted">
-          <span>共 {auditData?.total ?? 0} 条记录</span>
-          <div className="flex flex-wrap items-center gap-1">
-            <Button variant="secondary" size="sm" disabled={page <= 1} onClick={() => goToPage(1)}>
-              首页
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={page <= 1}
-              onClick={() => goToPage(page - 1)}
-            >
-              上一页
-            </Button>
-            <span className="flex items-center gap-1 tabular-nums">
-              第
-              <input
-                value={pageInput}
-                onChange={(event) => setPageInput(event.target.value.replace(/[^\d]/g, ""))}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") goToPage(Number(pageInput));
-                }}
-                onBlur={() => goToPage(Number(pageInput))}
-                aria-label="跳转页码"
-                className="h-7 w-11 rounded-md border border-border bg-surface px-1 text-center text-xs text-foreground focus:border-primary focus:outline-none"
-              />
-              / {totalPages} 页
-            </span>
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={page >= totalPages}
-              onClick={() => goToPage(page + 1)}
-            >
-              下一页
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={page >= totalPages}
-              onClick={() => goToPage(totalPages)}
-            >
-              尾页
-            </Button>
-          </div>
-        </div>
+        <Pagination
+          page={page}
+          totalPages={totalPages}
+          total={auditData?.total ?? 0}
+          unit="条记录"
+          onPageChange={setPage}
+          className="py-2.5"
+        />
       </section>
 
       {exportOpen ? (
