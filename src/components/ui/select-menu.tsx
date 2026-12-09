@@ -77,7 +77,7 @@ export function SelectMenu({
     const rect = buttonRef.current?.getBoundingClientRect();
     if (!rect) return;
 
-    const menuWidth = Math.max(rect.width, 160);
+    const menuWidth = rect.width;
     const estimatedHeight = Math.min(options.length * 40 + 8, 320);
     const spaceBelow = window.innerHeight - rect.bottom;
     const top =
