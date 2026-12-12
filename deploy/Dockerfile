@@ -12,7 +12,10 @@ ENV PRISMA_SKIP_POSTINSTALL_GENERATE=true
 # 构建依赖源，可在 CI 或本地通过 --build-arg 覆盖
 ARG NPM_REGISTRY=https://registry.npmmirror.com
 
-RUN corepack enable \
+# 升级 pnpm 时同步 .github/workflows/ci.yml 的 version
+ARG PNPM_VERSION=12.26.0
+
+RUN npm install -g "pnpm@${PNPM_VERSION}" --registry="${NPM_REGISTRY}" \
   && apt-get update \
   && apt-get install -y --no-install-recommends openssl ca-certificates \
   && rm -rf /var/lib/apt/lists/*
@@ -32,7 +35,10 @@ WORKDIR /app
 ENV PNPM_HOME=/pnpm
 ENV PATH=$PNPM_HOME:$PATH
 
-RUN corepack enable \
+ARG NPM_REGISTRY=https://registry.npmmirror.com
+ARG PNPM_VERSION=12.26.0
+
+RUN npm install -g "pnpm@${PNPM_VERSION}" --registry="${NPM_REGISTRY}" \
   && apt-get update \
   && apt-get install -y --no-install-recommends openssl ca-certificates \
   && rm -rf /var/lib/apt/lists/*

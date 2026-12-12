@@ -12,6 +12,7 @@
 *.yaml text eol=lf
 *.yml text eol=lf
 *.json text eol=lf
+Dockerfile text eol=lf
 
 # 文本文件统一使用LF换行符
 *.txt text eol=lf
