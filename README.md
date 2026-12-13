@@ -323,7 +323,7 @@ docker compose -f deploy/docker-compose.yml up -d
 **1. 校验下载**
 
 ```bash
-VERSION=1.2.2
+VERSION=1.2.3
 mkdir -p /data/vaultcabin && cd /data/vaultcabin
 case "$(uname -m)" in
   aarch64|arm64) APP_PKG="vaultcabin-${VERSION}-arm64.tar.gz" ;;
@@ -546,6 +546,7 @@ VaultCabin/
 
 | 版本 | 发布日期 | 更新日志 |
 | ---- | -------- | -------- |
+| [v1.2.3](verchanglog/v1.2.3.md) | 2026-12-13 | arm64 原生发布包、更新脚本架构识别与 pnpm 版本固定 |
 | [v1.2.2](verchanglog/v1.2.2.md) | 2026-12-09 | 登录会话空闲超时、`SESSION_TTL_HOURS` 配置与过期重登提示 |
 | [v1.2.1](verchanglog/v1.2.1.md) | 2026-12-09 | 新建文件夹多级路径、成员邀请多选、统一分页组件与界面宽度优化 |
 | [v1.2.0](verchanglog/v1.2.0.md) | 2026-12-09 | 团队空间独立配额与管理员创建、分享/回收站/版本/通知治理、审计四格式导出与界面细节优化 |
