@@ -315,7 +315,8 @@ docker compose -f deploy/docker-compose.yml up -d
 
 | 文件 | 用途 |
 | --- | --- |
-| `vaultcabin-<版本>.tar.gz` | standalone 应用包，解压后直接运行 |
+| `vaultcabin-<版本>.tar.gz` | x86_64 standalone 应用包，解压后直接运行 |
+| `vaultcabin-<版本>-arm64.tar.gz` | arm64 standalone 应用包，解压后直接运行 |
 | `vaultcabin-db-init-<版本>.tar.gz` | 数据库初始化包，首次部署执行一次 |
 | `SHA256SUMS` | 校验和 |
 
@@ -324,14 +325,22 @@ docker compose -f deploy/docker-compose.yml up -d
 ```bash
 VERSION=1.2.2
 mkdir -p /data/vaultcabin && cd /data/vaultcabin
-sha256sum -c SHA256SUMS
+case "$(uname -m)" in
+  aarch64|arm64) APP_PKG="vaultcabin-${VERSION}-arm64.tar.gz" ;;
+  *) APP_PKG="vaultcabin-${VERSION}.tar.gz" ;;
+esac
+grep -E " (${APP_PKG}|vaultcabin-db-init-${VERSION}\.tar\.gz)$" SHA256SUMS | sha256sum -c -
 ```
 
 **2. 解压**
 
 ```bash
 mkdir -p app db-init
-tar -xzf vaultcabin-${VERSION}.tar.gz -C app --strip-components=1
+case "$(uname -m)" in
+  aarch64|arm64) APP_PKG="vaultcabin-${VERSION}-arm64.tar.gz" ;;
+  *) APP_PKG="vaultcabin-${VERSION}.tar.gz" ;;
+esac
+tar -xzf "$APP_PKG" -C app --strip-components=1
 tar -xzf vaultcabin-db-init-${VERSION}.tar.gz -C db-init --strip-components=1
 ```
 

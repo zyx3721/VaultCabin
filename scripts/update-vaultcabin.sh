@@ -26,6 +26,7 @@ CURRENT_VERSION=""
 TARGET_TAG=""
 TARGET_PRE="false"
 APP_ASSET=""
+APP_ASSET_SUFFIX=""
 INIT_ASSET=""
 APP_URL=""
 INIT_URL=""
@@ -80,8 +81,9 @@ check_env() {
 
 detect_arch() {
     case "$(uname -m)" in
-        x86_64) ;;
-        *) echo_log_error "当前 Release 应用包仅支持 x86_64，当前架构: $(uname -m)" ;;
+        x86_64|amd64) APP_ASSET_SUFFIX="" ;;
+        aarch64|arm64) APP_ASSET_SUFFIX="-arm64" ;;
+        *) echo_log_error "当前 Release 应用包仅支持 x86_64 / arm64，当前架构: $(uname -m)" ;;
     esac
 }
 
@@ -185,7 +187,7 @@ confirm_install() {
 prepare_assets() {
     local ver="${TARGET_TAG#v}"
     local base="https://github.com/$REPO/releases/download/$TARGET_TAG"
-    APP_ASSET="vaultcabin-${ver}.tar.gz"
+    APP_ASSET="vaultcabin-${ver}${APP_ASSET_SUFFIX}.tar.gz"
     INIT_ASSET="vaultcabin-db-init-${ver}.tar.gz"
     APP_URL="${GH_PROXY_PREFIX}${base}/${APP_ASSET}"
     INIT_URL="${GH_PROXY_PREFIX}${base}/${INIT_ASSET}"

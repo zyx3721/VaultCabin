@@ -75,53 +75,17 @@ jobs:
           可选环境变量：SEED_ADMIN_USERNAME / SEED_ADMIN_EMAIL / SEED_ADMIN_PASSWORD / SEED_ADMIN_NAME。
           EOF
 
-      - name: 打包 standalone 应用与数据库初始化包
+      - name: 打包 x86_64 standalone 应用与数据库初始化包
         shell: bash
         env:
           VERSION: ${{ steps.version.outputs.value }}
         run: |
           set -euo pipefail
-          SERVER_JS="$(find .next/standalone -maxdepth 4 -name server.js -type f | head -1)"
-          if [[ -z "${SERVER_JS}" ]]; then
-            echo "未找到 .next/standalone/server.js" >&2
-            exit 1
-          fi
-          APP_ROOT="$(dirname "${SERVER_JS}")"
-          node scripts/prepare-standalone.mjs "${APP_ROOT}"
-
-          mkdir -p release/vaultcabin
-          cp "${APP_ROOT}/server.js" release/vaultcabin/server.js
-          cp "${APP_ROOT}/package.json" release/vaultcabin/package.json
-          cp -r "${APP_ROOT}/node_modules" release/vaultcabin/node_modules
-          cp -r "${APP_ROOT}/.next" release/vaultcabin/.next
-          rm -rf release/vaultcabin/.next/static
-          cp -r .next/static release/vaultcabin/.next/static
-          cp -r public release/vaultcabin/public
-          mkdir -p release/vaultcabin/src
-          rm -rf release/vaultcabin/src/generated
-          cp -r src/generated release/vaultcabin/src/generated
+          bash scripts/package-standalone.sh "${VERSION}"
           if [[ ! -f release/vaultcabin/src/generated/prisma/libquery_engine-rhel-openssl-1.0.x.so.node ]]; then
             echo "发布包缺少 rhel-openssl-1.0.x 查询引擎" >&2
             exit 1
           fi
-          cp deploy/.env.example release/vaultcabin/.env.example
-          printf '%s\n' "$VERSION" > release/vaultcabin/VERSION
-          cat > release/vaultcabin/START.txt <<'EOF'
-          VaultCabin standalone 发布包
-
-          1. 解压本压缩包。
-          2. 复制 .env.example 为 .env，配置 DB_* 与 AUTH_SECRET。
-          3. 首次部署：解压 vaultcabin-db-init-<版本>.tar.gz，执行
-             DB_INIT_ENV=$PWD/.env node ../db-init/db-init.mjs
-          4. 启动：node server.js
-          5. 访问 http://localhost:3000
-          6. VERSION 文件记录发布版本，请保留；在线更新脚本依赖它识别当前版本。
-
-          运行环境：Node.js 20.9+（推荐 22 LTS）与 PostgreSQL。
-          升级时替换应用包；数据库结构变更请清空数据库后使用新版 db-init 重新初始化。
-          EOF
-
-          tar -czf "vaultcabin-${VERSION}.tar.gz" -C release vaultcabin
           tar -czf "vaultcabin-db-init-${VERSION}.tar.gz" -C release db-init
           sha256sum vaultcabin-*.tar.gz > SHA256SUMS
 
@@ -134,8 +98,67 @@ jobs:
             SHA256SUMS
           if-no-files-found: error
 
-  publish:
+  package-arm64:
     needs: verify
+    runs-on: ubuntu-24.04-arm
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/vaultcabin?schema=public
+      AUTH_SECRET: ci-build-placeholder
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: 安装 pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: 12.26.0
+
+      - name: 设置 Node 环境
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - name: 安装依赖
+        run: pnpm install --frozen-lockfile
+
+      - name: 生成 Prisma Client
+        run: pnpm db:generate
+
+      - name: 生产构建
+        run: pnpm build
+
+      - name: 计算版本号
+        id: version
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            VERSION="${GITHUB_REF#refs/tags/v}"
+          else
+            VERSION="manual-${GITHUB_SHA::7}"
+          fi
+          echo "value=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: 打包 arm64 standalone 应用
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          set -euo pipefail
+          bash scripts/package-standalone.sh "${VERSION}" "-arm64"
+          if ! find release/vaultcabin/src/generated/prisma -name 'libquery_engine-*arm64*.so.node' -print -quit | grep -q .; then
+            echo "arm64 发布包缺少 arm64 Prisma 查询引擎" >&2
+            exit 1
+          fi
+
+      - name: 上传 arm64 构建产物
+        uses: actions/upload-artifact@v7
+        with:
+          name: vaultcabin-release-arm64
+          path: vaultcabin-*-arm64.tar.gz
+          if-no-files-found: error
+
+  publish:
+    needs: [verify, package-arm64]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -145,10 +168,19 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: 下载构建产物
+      - name: 下载 x86_64 构建产物
         uses: actions/download-artifact@v8
         with:
           name: vaultcabin-release
+
+      - name: 下载 arm64 构建产物
+        uses: actions/download-artifact@v8
+        with:
+          name: vaultcabin-release-arm64
+
+      - name: 合并校验和
+        shell: bash
+        run: sha256sum vaultcabin-*.tar.gz > SHA256SUMS
 
       - name: 登录阿里云镜像仓库
         uses: docker/login-action@v4
@@ -229,8 +261,9 @@ jobs:
           \`\`\`
 
           ### 构建产物
-          - \`vaultcabin-${VERSION}.tar.gz\`（standalone 应用，解压后直接 \`node server.js\`）
-          - \`vaultcabin-db-init-${VERSION}.tar.gz\`（首次部署的数据库初始化包）
+          - \`vaultcabin-${VERSION}.tar.gz\`（x86_64 standalone 应用，解压后直接 \`node server.js\`）
+          - \`vaultcabin-${VERSION}-arm64.tar.gz\`（arm64 standalone 应用，解压后直接 \`node server.js\`）
+          - \`vaultcabin-db-init-${VERSION}.tar.gz\`（首次部署的数据库初始化包，两种架构通用）
           - \`SHA256SUMS\`
           EOF
 

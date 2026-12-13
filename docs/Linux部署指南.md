@@ -10,7 +10,8 @@ VaultCabin 提供两种发布形态：
 
 | 产物 | 用途 |
 | --- | --- |
-| `vaultcabin-<版本>.tar.gz` | standalone 应用包，解压后直接运行 |
+| `vaultcabin-<版本>.tar.gz` | x86_64 standalone 应用包，解压后直接运行 |
+| `vaultcabin-<版本>-arm64.tar.gz` | arm64 standalone 应用包，解压后直接运行 |
 | `vaultcabin-db-init-<版本>.tar.gz` | 数据库初始化包，首次部署执行一次 |
 | Docker 镜像 | 适合不方便安装 Node.js 的环境 |
 
@@ -20,7 +21,7 @@ VaultCabin 提供两种发布形态：
 
 ## 2. 前置条件
 
-- Linux 服务器，建议 2 核 CPU、4 GB 内存以上
+- Linux 服务器，x86_64 或 arm64 架构，建议 2 核 CPU、4 GB 内存以上
 - Node.js 20.9+，推荐 22 LTS
 - 已安装并可用的 PostgreSQL
 - 具备 `sudo` 权限
@@ -43,14 +44,19 @@ cd /data/vaultcabin
 VERSION=1.2.2
 BASE=https://github.com/zyx3721/VaultCabin/releases/download/v${VERSION}
 
-curl -LO ${BASE}/vaultcabin-${VERSION}.tar.gz
+case "$(uname -m)" in
+  aarch64|arm64) APP_PKG="vaultcabin-${VERSION}-arm64.tar.gz" ;;
+  *) APP_PKG="vaultcabin-${VERSION}.tar.gz" ;;
+esac
+
+curl -LO "${BASE}/${APP_PKG}"
 curl -LO ${BASE}/vaultcabin-db-init-${VERSION}.tar.gz
 curl -LO ${BASE}/SHA256SUMS
 
-sha256sum -c SHA256SUMS
+grep -E " (${APP_PKG}|vaultcabin-db-init-${VERSION}\.tar\.gz)$" SHA256SUMS | sha256sum -c -
 ```
 
-确认两个压缩包与校验和文件位于同一目录，且校验结果为 `OK`。
+确认压缩包与校验和文件位于同一目录，且校验结果为 `OK`。
 
 ## 4. 解压发布包
 
@@ -58,7 +64,11 @@ sha256sum -c SHA256SUMS
 cd /data/vaultcabin
 mkdir -p app db-init data/storage
 
-tar -xzf vaultcabin-${VERSION}.tar.gz -C app --strip-components=1
+case "$(uname -m)" in
+  aarch64|arm64) APP_PKG="vaultcabin-${VERSION}-arm64.tar.gz" ;;
+  *) APP_PKG="vaultcabin-${VERSION}.tar.gz" ;;
+esac
+tar -xzf "$APP_PKG" -C app --strip-components=1
 tar -xzf vaultcabin-db-init-${VERSION}.tar.gz -C db-init --strip-components=1
 
 # 记录当前版本，供在线更新脚本识别
@@ -351,7 +361,7 @@ sudo bash scripts/update-vaultcabin.sh --check
 sudo INSTALL_DIR=/data/vaultcabin bash scripts/update-vaultcabin.sh
 ```
 
-脚本不在当前目录时，使用实际路径；更新并通过健康检查后，再按 13.1 至 13.3 处理数据库变更。
+脚本不在当前目录时，使用实际路径；更新并通过健康检查后，再按 13.1 至 13.3 处理数据库变更。脚本会按 `uname -m` 自动选择 x86_64 或 arm64 应用包。
 
 也可以手动替换：
 
@@ -361,7 +371,7 @@ sudo systemctl stop vaultcabin
 # 备份 .env
 cp /data/vaultcabin/app/.env /data/vaultcabin/app.env.bak
 
-# 下载并解压新版本到临时目录
+# 下载并解压新版本到临时目录（arm64 使用 vaultcabin-<新版本>-arm64.tar.gz）
 mkdir -p /data/vaultcabin/app-new
 tar -xzf vaultcabin-<新版本>.tar.gz -C /data/vaultcabin/app-new --strip-components=1
 
